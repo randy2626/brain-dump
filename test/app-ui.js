@@ -1,3 +1,4 @@
+// Brain Dump TEST v40 (finished and committed Nov 29 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -1632,6 +1633,9 @@ render();
         "</section>";
       moreHtml += '<section class="nb-sec"><h2>Feedback</h2>' +
         '<p class="nb-sec-lead">See something off, or have an idea? Send a short note.</p>' +
+        (window.BDMissed ? '<div class="nb-switch-row"><div class="nb-switch-text"><div class="nb-switch-name">Help us test voice</div>' +
+          '<p class="nb-switch-help">Saves everything you say to the mic and what the app made of it. Words only, no sound. It stays on this device unless you send it with feedback. Turning this off erases it.</p></div>' +
+          '<label class="nb-switch"><input type="checkbox" id="nbMissed" aria-label="Help us test voice"' + (window.BDMissed.isOn() ? " checked" : "") + '><span></span></label></div>' : "") +
         '<div class="nb-actions"><button type="button" class="secondary" id="nbFeedback">Send feedback</button></div>' +
         "</section>";
       moreHtml += '<section class="nb-sec"><h2>Data</h2>' +
@@ -1661,6 +1665,7 @@ render();
       if ($("nbExportText")) $("nbExportText").onclick = function () { if (typeof exportPlainText === "function") exportPlainText(); };
       if ($("nbImport")) $("nbImport").onclick = function () { var inp = $("importFile"); if (inp) inp.click(); };
       if ($("nbLastBackup") && typeof backupLastLabel === "function") $("nbLastBackup").textContent = backupLastLabel();
+      if ($("nbMissed")) $("nbMissed").onchange = function () { window.BDMissed.setOn($("nbMissed").checked); };
       if ($("nbFeedback")) $("nbFeedback").onclick = function () { if (typeof openFeedbackSheet === "function") openFeedbackSheet(); };
 
       var hint = $("nbInstallHint");

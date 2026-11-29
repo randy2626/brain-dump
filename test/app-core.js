@@ -1,3 +1,4 @@
+// Brain Dump TEST v40 (finished and committed Nov 29 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -31,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v32';
+const APP_VERSION = 'v40';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -320,7 +321,7 @@ function esc(s) {
 const DUE_WEEKDAYS = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
 const DUE_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const DUE_SUBJECT_RE = /^(i|i'm|im|i've|ive|i'd|we|we're|were|it|it's|its|that|that's|thats|he|she|they|you|there|today|yesterday)\b/i;
-const DUE_BLOCK_BEFORE = /(?:^|\s)(every|each|last|since|until|till|from|black|good|past|of|a|the|than|was|were|is|are|after|day|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i;
+const DUE_BLOCK_BEFORE = /(?:^|\s)(about|every|each|last|since|until|till|from|black|good|past|of|a|the|than|was|were|is|are|after|day|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i;
 
 function startOfDay(d) { const x = new Date(d); x.setHours(0,0,0,0); return x; }
 function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
@@ -3415,7 +3416,7 @@ function feedbackBasicInfo() {
 function feedbackTypeLabel(id) {
   return id === 'broke' ? 'Something broke' : id === 'idea' ? 'Idea' : 'Other';
 }
-function buildFeedbackMessage(type, text, includeInfo) {
+function buildFeedbackMessage(type, text, includeInfo, extra) {
   const lines = [];
   lines.push('Kind: ' + feedbackTypeLabel(type));
   lines.push('');
@@ -3425,11 +3426,12 @@ function buildFeedbackMessage(type, text, includeInfo) {
     lines.push('--');
     lines.push(feedbackBasicInfo());
   }
+  if (extra) { lines.push(''); lines.push('--'); lines.push(extra); }
   return lines.join('\n');
 }
-function openFeedbackMailto(type, text, includeInfo) {
+function openFeedbackMailto(type, text, includeInfo, extra) {
   const sub = 'Brain Dump feedback: ' + feedbackTypeLabel(type);
-  const body = buildFeedbackMessage(type, text, includeInfo);
+  const body = buildFeedbackMessage(type, text, includeInfo, extra);
   const href = 'mailto:' + FEEDBACK_EMAIL +
     '?subject=' + encodeURIComponent(sub) +
     '&body=' + encodeURIComponent(body);
@@ -3456,6 +3458,7 @@ function copyFeedbackText(text) {
 function openFeedbackSheet() {
   closeFeedbackSheet();
   if (typeof closeHowTo === 'function') try { closeHowTo(); } catch (e) {}
+  const missed = window.BDMissed ? window.BDMissed.count() : 0;
   const div = document.createElement('div');
   div.className = 'kind-sheet ask-sheet feedback-sheet';
   div.setAttribute('role', 'dialog');
@@ -3470,6 +3473,7 @@ function openFeedbackSheet() {
     '</div>' +
     '<textarea id="fbText" placeholder="What’s on your mind?" maxlength="4000"></textarea>' +
     '<label class="fb-include"><input type="checkbox" id="fbInclude" checked> Include basic info (app version, this phone or computer, and screen size). Never your notes.</label>' +
+    (missed ? '<label class="fb-include"><input type="checkbox" id="fbMissed" checked> Include my voice log (' + missed + ' saved). This is everything you said to the mic and the to-dos made from it.</label>' : '') +
     '<div class="ask-actions">' +
       '<button type="button" data-act="send">Send email</button>' +
       '<button type="button" class="secondary" data-act="copy">Copy</button>' +
@@ -3484,7 +3488,10 @@ function openFeedbackSheet() {
     const text = ((div.querySelector('#fbText') || {}).value || '');
     const include = !!(div.querySelector('#fbInclude') && div.querySelector('#fbInclude').checked);
     if (act === 'cancel') { closeFeedbackSheet(); return; }
-    const packed = openFeedbackMailto(kind, text, include);
+    const withLog = !!(div.querySelector('#fbMissed') && div.querySelector('#fbMissed').checked);
+    // An email link can only hold so much, so Send takes the newest ones; Copy takes all.
+    const log = withLog ? window.BDMissed.report(act === 'send' ? 6000 : 0) : '';
+    const packed = openFeedbackMailto(kind, text, include, log);
     if (act === 'copy') { copyFeedbackText(packed.body); return; }
     if (act === 'send') {
       try { window.location.href = packed.href; } catch (e) {}
@@ -3629,7 +3636,7 @@ function introHomeScreenCopy() {
 }
 const INTRO_STEPS = [
   { title: 'Dump anything here', body: 'Type a thought and tap Add, or tap the mic and say it out loud. Just get it out.' },
-  { title: 'Put it where it belongs', body: 'Type or say “add milk to Ideas” and it’ll land on that page (we’ll make the page if it’s new). If you don’t name a page, it goes to Unsorted.' },
+  { title: 'Put it where it belongs', body: 'Type or say “add milk to Ideas” and it’ll land on that page (we’ll make the page if it’s new). If you don’t name a page, it goes to Uncategorized.' },
   { title: 'Add it to your Home Screen', body: introHomeScreenCopy() + ' During the trial, your notes are saved on your phone.' }
 ];
 function openIntro(opts) {
@@ -4062,11 +4069,25 @@ function cleanTranscript(raw) {
 const WORD_NUMS = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
 
 // Longest first so "i have to" wins over a bare "have to".
-const INTENT_SRC = "(?:i['’]?ve\\s+got\\s+to|i\\s+have\\s+got\\s+to|i['’]?m\\s+going\\s+to|i\\s+am\\s+going\\s+to|i['’]?m\\s+gonna|i\\s+am\\s+gonna|i\\s+have\\s+to|i\\s+need\\s+to|i\\s+want\\s+to|i\\s+got\\s+to|i\\s+gotta|i\\s+should(?!n)|i\\s+must|don['’]?t\\s+forget\\s+to|remember\\s+to|have\\s+to|need\\s+to)";
+const INTENT_SRC = "(?:remind\\s+me\\s+(?:to|that|about)|i\\s+(?:also|really|still|probably)\\s+(?:need\\s+to|have\\s+to|got\\s+to|gotta|should(?!n))|i['’]?ve\\s+got\\s+to|i\\s+have\\s+got\\s+to|i['’]?m\\s+going\\s+to|i\\s+am\\s+going\\s+to|i['’]?m\\s+gonna|i\\s+am\\s+gonna|i\\s+have\\s+to|i\\s+need\\s+to|i\\s+want\\s+to|i\\s+got\\s+to|i\\s+gotta|i\\s+should(?!n)|i\\s+must|don['’]?t\\s+forget\\s+to|remember\\s+to|have\\s+to|need\\s+to)";
+
+// Where one thought ends in ordinary talk. "next" does not split a date or place ("next Friday", "next door").
+const VOICE_BREAK_RE = /\s*(?:\bnext\b(?!\s+(?:week|weekend|month|year|time|door|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)|\b(?:and\s+then|and\s+also|and\s+oh(?:\s+yeah)?|oh\s+yeah|oh\s+and|after\s+that)\b)\s*/i;
+
+// Drops talk that is not part of the to-do: "so like", a trailing "and", "I think". Returns '' when nothing is left.
+function tidyVoicePart(part) {
+  let s = String(part || '').trim();
+  const lead = /^(?:(?:so|like|and|then|ok|okay|alright|all right|anyway|oh|yeah)\b[\s,]*)+/i;
+  const tail = /(?:[\s,]+(?:and then|and also|and|oh yeah|oh|so))+$/i;
+  const had = s;
+  s = s.replace(lead, '').replace(tail, '').trim();
+  if (/^(?:i|i think|i guess|i mean|you know|and i|so i|i also)?$/i.test(s)) return '';
+  return s === had ? s : toActionText(s);
+}
 
 function splitVoiceParts(cleanedRaw) {
   const parts = [];
-  cleanedRaw.split(/\s*\bnext\b\s*/i).forEach(chunk => {
+  cleanedRaw.split(VOICE_BREAK_RE).forEach(chunk => {
     chunk.split(/\s*,\s*/).forEach(bit => {
       const p = bit.trim().replace(/[\s.,!?…]+$/g, '').trim();
       if (p) parts.push(p);
@@ -4268,11 +4289,18 @@ let captureOpen = false;
 let lastDestName = '';
 try { lastDestName = localStorage.getItem('bd-last-dest') || ''; } catch (e) {}
 
-function destMatches(name) {
+// "the grocery list", "my groceries" and "grocery" are the same page.
+function pageKey(s) {
+  const n = normalizeName(s).replace(/^(?:(?:the|my|our)\s+)+/, '').replace(/\s+list$/, '');
+  return n === 'groceries' ? 'grocery' : n;
+}
+
+function destMatches(name, exactOnly) {
   const n = typeof normalizeName === 'function' ? normalizeName(name) : String(name || '').toLowerCase().trim();
   if (!n) return [];
   const out = categories.filter(c => (typeof normalizeName === 'function' ? normalizeName(c.name) : String(c.name).toLowerCase()) === n);
   if (n === 'unsorted' && !out.some(c => isUnsortedName(c.name))) out.push(getUnsortedCat());
+  if (!out.length && !exactOnly) return categories.filter(c => pageKey(c.name) === pageKey(name));
   return out;
 }
 
@@ -4308,7 +4336,7 @@ function resolveCaptureDest(name, allowCreate) {
     return { cat: pickRecentDest(matches), how: 'recent' };
   }
   if (allowCreate && String(name || '').trim()) {
-    const r = placeCategory(String(name).trim(), '');
+    const r = placeCategory(String(name).trim().replace(/^(?:(?:the|my|our)\s+)+/i, ''), '');
     if (r && r.cat) return { cat: r.cat, how: 'created' };
   }
   return { cat: getUnsortedCat(), how: 'unsorted' };
@@ -4318,13 +4346,20 @@ function parseAddToDest(raw, opts) {
   opts = opts || {};
   const t = String(raw || '').trim();
   if (!t) return null;
-  let m = t.match(/^(?:please[, ]+)?(?:add|put)\s+(.+?)\s+(?:to|in|into)\s+(.+)$/i);
+  // "put eggs on the grocery list". "on" only counts for a list or a page that exists ("put the dog on a leash" stays an item).
+  let m = t.match(/^(?:please[, ]+)?(?:add|put)\s+(.+?)\s+(?:on|onto)\s+(.+)$/i);
+  if (m) {
+    const dest = m[2].trim().replace(/[\s.,!?…]+$/g, '');
+    const oneDest = !/\s(?:on|onto|in|into|to(?!\s*-?\s*do\b))\s/i.test(' ' + dest + ' ');
+    if (oneDest && (/\blist$/i.test(dest) || /^(?:(?:the|my|our)\s+)?grocer(?:y|ies)$/i.test(dest) || destMatches(dest).length)) return { text: m[1].trim(), dest, explicit: true };
+  }
+  m = t.match(/^(?:please[, ]+)?(?:add|put)\s+(.+?)\s+(?:to|in|into)\s+(.+)$/i);
   if (m) return { text: m[1].trim(), dest: m[2].trim().replace(/[\s.,!?…]+$/g, ''), explicit: true };
   if (opts.allowBareTo) {
     m = t.match(/^(.+?)\s+to\s+(.+)$/i);
     if (m) {
       const dest = m[2].trim().replace(/[\s.,!?…]+$/g, '');
-      if (dest && destMatches(dest).length) return { text: m[1].trim(), dest, explicit: false };
+      if (dest && destMatches(dest, true).length) return { text: m[1].trim(), dest, explicit: false };
     }
   }
   return null;
@@ -4390,6 +4425,20 @@ function handleCaptureText(raw) {
   let text = String(raw || '').trim();
   text = text.replace(/^(?:please[, ]+)?(?:add|put)\s+/i, '').trim() || text;
   return fileCapturedItem(text, null, { allowCreate: false });
+}
+
+// "add eggs to grocery list and then call the dentist" is two thoughts: cut where the page name ends.
+// Returns [first, rest] or null. Commas before the page name ("add eggs, milk to …") are left alone.
+function splitAfterDest(raw) {
+  const head = raw.match(/^(?:(?:please|so|ok|okay|and|oh|alright)[\s,]+)*(?:add|put)\s+.+?\s+(?:to(?!\s*-?\s*do\b)|in|into|on|onto)\s+/i);
+  if (!head) return null;
+  const tail = raw.slice(head[0].length);
+  if (destMatches(tail, true).length) return null;
+  const cuts = [/\s*,\s*/, VOICE_BREAK_RE, new RegExp('\\s+(?=(?:' + INTENT_SRC + ')\\s)', 'i')]
+    .map(re => re.exec(tail)).filter(c => c && c.index > 0).sort((a, b) => a.index - b.index);
+  if (!cuts.length) return null;
+  const rest = tail.slice(cuts[0].index + cuts[0][0].length).trim().replace(/^(?:please|thanks|thank you)$/i, '');
+  return [head[0] + tail.slice(0, cuts[0].index), rest].filter(Boolean);
 }
 
 function applyCommand(cleanedRaw) {
@@ -4485,7 +4534,7 @@ function applyCommand(cleanedRaw) {
 
   m = t.match(/^move\s+(.+?)\s+to\s+(.+)$/) || stripVoiceWrap(t).match(/^move\s+(.+?)\s+to\s+(.+)$/);
   if (m) {
-    const cat = ensureCategory(m[2]);
+    const cat = pickRecentDest(destMatches(m[2])) || ensureCategory(m[2]);
     const target = findItemByText(m[1]);
     if (cat && target) {
       target.category = cat.name;
@@ -4601,6 +4650,9 @@ function handleVoice(raw) {
     return;
   }
 
+  const two = splitAfterDest(cleaned.raw);
+  if (two) { two.forEach(t => handleVoice(t)); return; }
+
   if (applyCommand(cleaned.raw)) return;
 
   if (captureOpen) {
@@ -4616,6 +4668,11 @@ function handleVoice(raw) {
     if (intentParts && intentParts.length) parts.push(...intentParts);
     else parts.push(chunk);
   });
+  for (let i = parts.length - 1; i >= 0; i--) {
+    parts[i] = tidyVoicePart(parts[i]);
+    if (!parts[i]) parts.splice(i, 1);
+  }
+  if (!parts.length) { setStatus(userWantsListening ? 'Listening…' : ''); return; }
 
   const changed = parts.length > 1 || (parts.length === 1 && parts[0] !== cleaned.raw);
   if (changed) {

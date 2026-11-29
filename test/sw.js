@@ -1,10 +1,11 @@
-const CACHE_NAME = 'brain-dump-test-v35';
+// Brain Dump TEST v40 (finished and committed Nov 29 2026)
+const CACHE_NAME = 'brain-dump-test-v40';
 const SHELL = [
   './',
   './index.html',
   './styles.css',
   './app-core.js',
-  './app-ui.js',
+  './app-ui.js', './missed.js',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
