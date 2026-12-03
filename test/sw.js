@@ -1,5 +1,5 @@
-// Brain Dump TEST v41 (Dec 3 2026)
-const CACHE_NAME = 'brain-dump-test-v41';
+// Brain Dump TEST v42 (Dec 3 2026)
+const CACHE_NAME = 'brain-dump-test-v42';
 const SHELL = [
   './',
   './index.html',

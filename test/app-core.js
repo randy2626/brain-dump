@@ -1,4 +1,4 @@
-// Brain Dump TEST v41 (Dec 3 2026)
+// Brain Dump TEST v42 (Dec 3 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v41';
+const APP_VERSION = 'v42';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -4069,26 +4069,43 @@ function cleanTranscript(raw) {
 const WORD_NUMS = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
 
 // Longest first so "i have to" wins over a bare "have to".
-const INTENT_SRC = "(?:remind\\s+me\\s+(?:to|that|about)|i\\s+(?:also|really|still|probably)\\s+(?:need\\s+to|have\\s+to|got\\s+to|gotta|should(?!n))|i['’]?ve\\s+got\\s+to|i\\s+have\\s+got\\s+to|i['’]?m\\s+going\\s+to|i\\s+am\\s+going\\s+to|i['’]?m\\s+gonna|i\\s+am\\s+gonna|i\\s+have\\s+to|i\\s+need\\s+to|i\\s+want\\s+to|i\\s+got\\s+to|i\\s+gotta|i\\s+should(?!n)|i\\s+must|don['’]?t\\s+forget\\s+to|remember\\s+to|have\\s+to|need\\s+to)";
+const INTENT_SRC = "(?:remind\\s+me\\s+to|i\\s+(?:also|really|still|probably)\\s+(?:need\\s+to|have\\s+to|got\\s+to|gotta|should(?!n))|i['’]?ve\\s+got\\s+to|i\\s+have\\s+got\\s+to|i['’]?m\\s+going\\s+to|i\\s+am\\s+going\\s+to|i['’]?m\\s+gonna|i\\s+am\\s+gonna|i\\s+have\\s+to|i\\s+need\\s+to|i\\s+want\\s+to|i\\s+got\\s+to|i\\s+gotta|i\\s+should(?!n)|i\\s+must|don['’]?t\\s+forget\\s+to|remember\\s+to|have\\s+to|need\\s+to)";
 
 // Where one thought ends in ordinary talk. "next" does not split a date or place ("next Friday", "next door").
-const VOICE_BREAK_RE = /\s*(?:\bnext\b(?!\s+(?:week|weekend|month|year|time|door|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)|\b(?:and\s+then|and\s+also|and\s+oh(?:\s+yeah)?|oh\s+yeah|oh\s+and|after\s+that)\b)\s*/i;
+const VOICE_BREAK_RE = /\s*(?:\bnext\b(?!\s+(?:week|weekend|month|year|time|door|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)|\b(?:and\s+then|and\s+also|and\s+oh(?:\s+yeah)?|oh\s+yeah|oh\s+and)\b)\s*/i;
 
 // Drops talk that is not part of the to-do: "so like", a trailing "and", "I think". Returns '' when nothing is left.
 function tidyVoicePart(part) {
   let s = String(part || '').trim();
-  const lead = /^(?:(?:so|like|and|then|ok|okay|alright|all right|anyway|oh|yeah)\b[\s,]*)+/i;
+  const lead = /^(?:(?:so|like|and|also|then|ok|okay|alright|all right|anyway|oh|yeah)\b[\s,]*)+/i;
   const tail = /(?:[\s,]+(?:and then|and also|and|oh yeah|oh|so))+$/i;
   const had = s;
-  s = s.replace(lead, '').replace(tail, '').trim();
+  s = s.replace(lead, '').replace(tail, '').replace(/^[\s.,;:!?…]+/, '').trim();
   if (/^(?:i|i think|i guess|i mean|you know|and i|so i|i also)?$/i.test(s)) return '';
   return s === had ? s : toActionText(s);
+}
+
+// "Call Bob. Text Sarah." -> ["Call Bob", "Text Sarah"]. Keeps "Dr. Smith", "St. Louis", "2.5".
+function splitSentences(raw) {
+  const bits = String(raw || '').split(/([.!?…]+\s+)/);
+  const out = [];
+  let cur = '';
+  for (let i = 0; i < bits.length; i += 2) {
+    cur += bits[i];
+    const sep = bits[i + 1];
+    if (sep === undefined) break;
+    if (/(?:^|\s)(?:dr|mr|mrs|ms|st|jr|sr|vs|etc|ave|rd|blvd|no|approx)$/i.test(cur)) { cur += sep; continue; }
+    if (cur.trim()) out.push(cur.trim());
+    cur = '';
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
 }
 
 function splitVoiceParts(cleanedRaw) {
   const parts = [];
   cleanedRaw.split(VOICE_BREAK_RE).forEach(chunk => {
-    chunk.split(/\s*,\s*/).forEach(bit => {
+    chunk.split(/\s*,(?!\d)\s*/).forEach(bit => {
       const p = bit.trim().replace(/[\s.,!?…]+$/g, '').trim();
       if (p) parts.push(p);
     });
@@ -4112,8 +4129,9 @@ function splitIntentPhrases(text) {
   re.lastIndex = 0;
   while ((m = re.exec(src))) {
     found = true;
-    const before = src.slice(lastIndex, m.index).trim();
-    if (before) parts.push(toActionText(before));
+    const before = src.slice(lastIndex, m.index).trim()
+      .replace(/(?:^|[\s,]+)(?:and\s+)?(?:i|we|you|they|he|she|i['’]ll|we['’]ll|you['’]ll|i['’]d|we['’]d)$/i, '').trim();
+    if (before && !/^(?:(?:so|and|yeah|okay|ok|well|then|um|i was thinking|i think|i guess|after that)[\s,.]*)+$/i.test(before)) parts.push(toActionText(before));
     lastIndex = m.index + m[0].length;
     if (re.lastIndex === m.index) re.lastIndex++;
   }
@@ -4351,7 +4369,7 @@ function parseAddToDest(raw, opts) {
   if (m) {
     const dest = m[2].trim().replace(/[\s.,!?…]+$/g, '');
     const oneDest = !/\s(?:on|onto|in|into|to(?!\s*-?\s*do\b))\s/i.test(' ' + dest + ' ');
-    if (oneDest && (/\blist$/i.test(dest) || /^(?:(?:the|my|our)\s+)?grocer(?:y|ies)$/i.test(dest) || destMatches(dest).length)) return { text: m[1].trim(), dest, explicit: true };
+    if (oneDest && (/\S\s+list$/i.test(dest.replace(/^(?:(?:the|my|our)\s+)+/i, '')) || /^(?:(?:the|my|our)\s+)?grocer(?:y|ies)$/i.test(dest) || destMatches(dest).length)) return { text: m[1].trim(), dest, explicit: true };
   }
   m = t.match(/^(?:please[, ]+)?(?:add|put)\s+(.+?)\s+(?:to|in|into)\s+(.+)$/i);
   if (m) return { text: m[1].trim(), dest: m[2].trim().replace(/[\s.,!?…]+$/g, ''), explicit: true };
@@ -4434,7 +4452,20 @@ function splitAfterDest(raw) {
   if (!head) return null;
   const tail = raw.slice(head[0].length);
   if (destMatches(tail, true).length) return null;
-  const cuts = [/\s*,\s*/, VOICE_BREAK_RE, new RegExp('\\s+(?=(?:' + INTENT_SRC + ')\\s)', 'i'),
+  // The tail starts with a page that exists ("grocery list and call mom"): cut right after the page name.
+  let pageEnd = 0;
+  categories.forEach(c => {
+    const key = pageKey(c.name);
+    if (key.length < 3) return;
+    const word = key === 'grocery' ? '(?:grocery|groceries)' : key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const pm = tail.match(new RegExp('^(?:(?:the|my|our)\\s+)?' + word + '(?:\\s+list)?(?=[\\s.,!?…]+\\S)', 'i'));
+    if (pm && pm[0].length > pageEnd) pageEnd = pm[0].length;
+  });
+  if (pageEnd) {
+    const rest = tail.slice(pageEnd).replace(/^[\s.,!?…]+/, '').trim();
+    if (rest && (/^(?:and|then|also|plus|oh|so|but)\b/i.test(rest) || /[,.]/.test(tail.charAt(pageEnd)) || rest.split(/\s+/).length >= 2)) return [head[0] + tail.slice(0, pageEnd), rest];
+  }
+  const cuts = [/\s*,(?!\d)\s*/, VOICE_BREAK_RE, new RegExp('\\s+(?=(?:' + INTENT_SRC + ')\\s)', 'i'),
     /\s+and\s+(?=(?:call|text|email|buy|pick\s+up|schedule|book|pay|remind|order|grab|get|send|fix|clean|finish|check)\b)/i]
     .map(re => re.exec(tail)).filter(c => c && c.index > 0).sort((a, b) => a.index - b.index);
   if (!cuts.length) return null;
@@ -4649,6 +4680,12 @@ function handleVoice(raw) {
     if (sc.after) handleVoice(sc.after);
     else if (userWantsListening) setTimeout(() => { if (userWantsListening && /^Dropped/.test(micStatus.textContent || '')) setStatus('Listening…'); }, 1500);
     return;
+  }
+
+  // Apple dictation ends each spoken sentence with ". " -- every sentence is its own thought.
+  if (!/^(?:scratch that|delete that|correction)\b/i.test(cleaned.raw)) {
+    const sents = splitSentences(cleaned.raw);
+    if (sents.length > 1) { sents.forEach(t => handleVoice(tidyVoicePart(t))); return; }
   }
 
   const two = splitAfterDest(cleaned.raw);

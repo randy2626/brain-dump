@@ -1,4 +1,4 @@
-// Brain Dump TEST v41 (Dec 3 2026)
+// Brain Dump TEST v42 (Dec 3 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
