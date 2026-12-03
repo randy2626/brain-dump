@@ -1,4 +1,4 @@
-// Brain Dump TEST v40 (finished and committed Nov 29 2026)
+// Brain Dump TEST v41 (Dec 3 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v40';
+const APP_VERSION = 'v41';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -602,7 +602,7 @@ const THEME_META = {
   warm: {
     color: '#f4ead8',
     subtitle: "A little notebook for whatever's rattling around.",
-    catPh: 'Name a new page...',
+    catPh: 'New page name',
     itemPh: "What's rattling around up there?",
     empty: '<div class="empty"><div class="empty-emoji">✎</div><div class="empty-title">A blank page, just for you.</div><div class="empty-sub">Type or talk.</div></div>'
   },
@@ -4434,7 +4434,8 @@ function splitAfterDest(raw) {
   if (!head) return null;
   const tail = raw.slice(head[0].length);
   if (destMatches(tail, true).length) return null;
-  const cuts = [/\s*,\s*/, VOICE_BREAK_RE, new RegExp('\\s+(?=(?:' + INTENT_SRC + ')\\s)', 'i')]
+  const cuts = [/\s*,\s*/, VOICE_BREAK_RE, new RegExp('\\s+(?=(?:' + INTENT_SRC + ')\\s)', 'i'),
+    /\s+and\s+(?=(?:call|text|email|buy|pick\s+up|schedule|book|pay|remind|order|grab|get|send|fix|clean|finish|check)\b)/i]
     .map(re => re.exec(tail)).filter(c => c && c.index > 0).sort((a, b) => a.index - b.index);
   if (!cuts.length) return null;
   const rest = tail.slice(cuts[0].index + cuts[0][0].length).trim().replace(/^(?:please|thanks|thank you)$/i, '');

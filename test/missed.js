@@ -1,9 +1,9 @@
-// Brain Dump TEST v40 (finished and committed Nov 29 2026)
+// Brain Dump TEST v41 (Dec 3 2026)
 /* Voice test log (Nov 29 2026): only after the tester turns it on in Settings > Feedback, saves every phrase the phone heard and what the app made of it,
    and marks the ones changed afterward. Text only, on this phone. It leaves only inside a feedback note the tester sends. Turning it off erases it. */
 (function () {
   'use strict';
-  var KEY = 'bd-missed', ON = 'bd-missed-on', VERSION = 'test v40', MAX = 500, LONG = 1000, WATCH_MS = 24 * 60 * 60 * 1000;
+  var KEY = 'bd-missed', ON = 'bd-missed-on', VERSION = 'test v41', MAX = 500, LONG = 1000, WATCH_MS = 24 * 60 * 60 * 1000;
   var depth = 0;
 
   function read(k, fallback) { try { var v = JSON.parse(localStorage.getItem(k)); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
