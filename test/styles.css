@@ -664,7 +664,7 @@ html[data-theme="warm"] .fx-particle { border-radius: 2px 6px 3px 5px; width: 7p
   html[data-theme="warm"] h1 { font-size: 1.95rem; }
   html[data-theme="warm"] .subtitle { font-size: 1.22rem; margin-bottom: 14px; }
   html[data-theme="warm"] #catInput, html[data-theme="warm"] #catSelect { min-width: 0; flex: 1 1 140px; }
-  html[data-theme="warm"] #catInput:not([hidden]) { min-width: 160px; }
+  html[data-theme="warm"] #catInput:not([hidden]) { min-width: 0; flex: 1 1 100%; }
   html[data-theme="warm"] #micBtn, html[data-theme="warm"] #addItemBtn { min-width: 48px; min-height: 48px; }
   html[data-theme="warm"] .item button.done, html[data-theme="warm"] .item button.del, html[data-theme="warm"] .item button.undo, html[data-theme="warm"] .item button.restore { min-width: 44px; min-height: 44px; }
   html[data-theme="warm"] .add-sub { min-height: 30px; padding: 4px 10px; }
@@ -2643,7 +2643,7 @@ html.nb-notebook #trackerStrip .strip-bit strong {
 #addCatBtn { flex: 0 0 auto; white-space: nowrap; }
 #catInput[hidden], #cancelCatBtn[hidden] { display: none !important; }
 @media (max-width: 480px) {
-  .controls { flex-wrap: nowrap; }
+  .controls { flex-wrap: wrap; }
   #addCatBtn { padding-left: 12px; padding-right: 12px; }
 }
 

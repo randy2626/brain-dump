@@ -1,4 +1,4 @@
-// Brain Dump TEST v42 (Dec 3 2026)
+// Brain Dump TEST v43 (Dec 3 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v42';
+const APP_VERSION = 'v43';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -335,6 +335,18 @@ function parseDuePhrase(input, now) {
   const original = String(input || '');
   const s = original.replace(/[\s.!?,;]+$/, '');
   const days = DUE_WEEKDAYS.join('|');
+  // "call Bob tomorrow at 3" / "Thursday morning": the day sets the date and the words stay as said.
+  const timed = s.match(/^(.*\S)\s+(?:at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.?m\.?|p\.?m\.?))?|at\s+noon|in\s+the\s+(?:morning|afternoon|evening)|morning|afternoon|evening|night)$/i);
+  if (timed) {
+    const r = parseDuePhrase(timed[1], now);
+    if (r.due) return { text: s, due: r.due, phrase: r.phrase };
+  }
+  // "tomorrow call the city" / "Next week, order the dumpster": a day said first counts like one said last.
+  const first = s.match(new RegExp('^((?:(?:on|this|next|by)\\s+)?(?:today|tonight|tomorrow|' + days + ')|next\\s+week)[\\s,]+(\\S+\\s+\\S.*)$', 'i'));
+  if (first && !/^(?:is|was|are|were|will|has|had|i|we|it|that|there|and|of|night)\b/i.test(first[2])) {
+    const r = parseDuePhrase(first[2] + ' ' + first[1], now);
+    if (r.due) return r;
+  }
   const re = new RegExp('(^|[\\s,;:–-]+)((?:(?:due|by|on|for|before|this|next)\\s+){0,2})(today|tonight|tomorrow|week|' + days + '|the\\s+(\\d{1,2})(?:st|nd|rd|th)|(\\d{1,2})(?:st|nd|rd|th))$', 'i');
   const m = s.match(re);
   const none = { text: original.trim(), due: null, phrase: '' };
@@ -389,6 +401,8 @@ function parseDuePhrase(input, now) {
     due = new Date(y, mo, Math.min(n, last));
   }
   if (!due) return none;
+  // "swing by Tuesday" keeps "by": it is part of the errand.
+  if (lead[0] === 'by' && /\b(?:swing|stop|come|drop|pop|run|go|head)$/i.test(rest)) rest += ' by';
   // "report is due Friday" -> "report"
   if (lead.includes('due')) rest = rest.replace(/\s+(is|are|was)$/i, '');
   return { text: rest, due: atNoon(due), phrase: s.slice(m.index).trim().replace(/^[\s,;:–-]+/, '') };
@@ -2579,11 +2593,15 @@ addItemBtn.addEventListener('mousedown', e => { if (document.activeElement === i
 function addTypedItem() {
   const raw = (itemInput.value || '').trim();
   if (raw && typeof parseAddToDest === 'function') {
-    const parsed = parseAddToDest(raw, { allowBareTo: false });
+    // Typed text is one item, except "add/put … to <page>", which files like speech ("add coffee to grocery list and call mom").
+    const thoughts = typeof splitThoughts === 'function' && /^(?:(?:please|hey|ok|okay|so|can you|could you|would you|go ahead and)[\s,]+)*(?:add|put)\s/i.test(raw) ? splitThoughts(raw) : [raw];
+    const parsed = thoughts.length ? parseAddToDest(thoughts[0], { allowBareTo: false }) : null;
     if (parsed && parsed.explicit && parsed.text) {
       itemInput.value = '';
       if (typeof autoGrowInput === 'function') autoGrowInput();
-      return fileCapturedItem(parsed.text, parsed.dest, { allowCreate: true, explicit: true });
+      const first = fileParsedAdd(parsed);
+      thoughts.slice(1).forEach(t => { const p = parseAddToDest(t, { allowBareTo: false }); if (p && p.text) fileParsedAdd(p); else addItem(t); });
+      return first;
     }
   }
   const before = micStatus.textContent;
@@ -4061,6 +4079,7 @@ function cleanTranscript(raw) {
   s = s.replace(/\b(um+|uh+|erm+|er+|hmm+|ah+|huh+)\b/gi, ' ');
   s = s.replace(/(^|[,;]\s*)like\s*(?=[,;]|$)/gi, '$1');
   s = s.replace(/^\s*like\s+/i, '');
+  s = s.replace(/\b(and|so|then|but)\s+like\s+/gi, '$1 ');
   s = s.replace(/[\s.,!?…]+$/g, '');
   s = s.replace(/\s+/g, ' ').trim();
   return { raw: s, t: s.toLowerCase() };
@@ -4069,19 +4088,27 @@ function cleanTranscript(raw) {
 const WORD_NUMS = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
 
 // Longest first so "i have to" wins over a bare "have to".
-const INTENT_SRC = "(?:remind\\s+me\\s+to|i\\s+(?:also|really|still|probably)\\s+(?:need\\s+to|have\\s+to|got\\s+to|gotta|should(?!n))|i['’]?ve\\s+got\\s+to|i\\s+have\\s+got\\s+to|i['’]?m\\s+going\\s+to|i\\s+am\\s+going\\s+to|i['’]?m\\s+gonna|i\\s+am\\s+gonna|i\\s+have\\s+to|i\\s+need\\s+to|i\\s+want\\s+to|i\\s+got\\s+to|i\\s+gotta|i\\s+should(?!n)|i\\s+must|don['’]?t\\s+forget\\s+to|remember\\s+to|have\\s+to|need\\s+to)";
+const INTENT_SRC = "(?:remind\\s+me\\s+(?:to|that|about)|i\\s+(?:also|really|still|probably)\\s+(?:need\\s+to|have\\s+to|got\\s+to|gotta|should(?!n))|i['’]?ve\\s+got\\s+to|i\\s+have\\s+got\\s+to|i['’]?m\\s+going\\s+to|i\\s+am\\s+going\\s+to|i['’]?m\\s+gonna|i\\s+am\\s+gonna|i\\s+have\\s+to|i\\s+need\\s+to|i\\s+want\\s+to|i\\s+got\\s+to|i\\s+gotta|i\\s+should(?!n)|i\\s+must|don['’]?t\\s+forget\\s+to|remember\\s+to|have\\s+to|need\\s+to)";
 
 // Where one thought ends in ordinary talk. "next" does not split a date or place ("next Friday", "next door").
 const VOICE_BREAK_RE = /\s*(?:\bnext\b(?!\s+(?:week|weekend|month|year|time|door|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)|\b(?:and\s+then|and\s+also|and\s+oh(?:\s+yeah)?|oh\s+yeah|oh\s+and)\b)\s*/i;
 
+// v43: one simple set of rules for where one spoken to-do ends and the next begins (see splitThoughts).
+const TODO_VERB_SRC = "(?:call|text|e-?mail|buy|get|grab|pick\\s+up|order|send|schedule|book|pay|meet|measure|fix|go|head|bring|take|finish|clean|check|write|sign|mail|print|cancel|return|file|look\\s+(?:at|into)|follow\\s+up|set\\s+up|drop|haul|load|unload|install|replace|deliver|remind|tell|ask|swing\\s+by|stop\\s+by|add|put|move|deposit|invoice)";
+const AND_VERB_SRC = "(?:call|text|e-?mail|buy|order|pick\\s+up|schedule|book|pay|send|grab|meet|remind)";
+const HARD_BREAK_RE = /\s*,?\s*\b(?:and\s+then|and\s+also|and\s+oh(?:\s+yeah)?|oh\s+yeah|oh\s+and)\b[\s,]*/i;
+const SOFT_BREAK_RE = new RegExp('\\s*(?:,\\s*(?:(?:and|then|also|plus|next)\\s+)?|\\s(?:then|next|also|plus)\\s+)(?=(?:' + TODO_VERB_SRC + '|' + INTENT_SRC + ')\\b)', 'i');
+const AND_BREAK_RE = new RegExp('\\s+and\\s+(?=' + AND_VERB_SRC + '\\b)', 'i');
+const DATE_ONLY_RE = /^(?:(?:on|this|next|by)\s+)?(?:today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$|^next\s+week$/i;
+
 // Drops talk that is not part of the to-do: "so like", a trailing "and", "I think". Returns '' when nothing is left.
 function tidyVoicePart(part) {
   let s = String(part || '').trim();
-  const lead = /^(?:(?:so|like|and|also|then|ok|okay|alright|all right|anyway|oh|yeah)\b[\s,]*)+/i;
-  const tail = /(?:[\s,]+(?:and then|and also|and|oh yeah|oh|so))+$/i;
+  const lead = /^(?:(?:so|like|and|also|then|plus|ok|okay|alright|all right|anyway|oh|yeah|yep|hey|please|probably|really|actually|you know(?!\s+(?:what|how|where|why|who|when|it)\b)|i mean(?!\s+(?:it|that|what)\b)|first thing|first off|(?:first|second|third|lastly|finally)(?=\s*,|\s*$)|next(?!\s+(?:week|weekend|month|year|time|door|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b))\b[\s,.]*)+/i;
+  const tail = /(?:[\s,]+(?:and then|and also|and|oh yeah|oh|so|then|please|thanks|thank you))+$/i;
   const had = s;
-  s = s.replace(lead, '').replace(tail, '').replace(/^[\s.,;:!?…]+/, '').trim();
-  if (/^(?:i|i think|i guess|i mean|you know|and i|so i|i also)?$/i.test(s)) return '';
+  s = s.replace(/^[\s.,;:!?…]+/, '').replace(lead, '').replace(tail, '').replace(/^[\s.,;:!?…]+/, '').trim();
+  if (/^(?:i|we|i think|i guess|i mean|you know|and i|so i|i also)?$/i.test(s)) return '';
   return s === had ? s : toActionText(s);
 }
 
@@ -4120,7 +4147,7 @@ function toActionText(s) {
 }
 
 function splitIntentPhrases(text) {
-  const re = new RegExp('(?:^|\\s+)(' + INTENT_SRC + ')(?:\\s+|$)', 'gi');
+  const re = new RegExp('(?:^|\\s+)(' + INTENT_SRC + ')(?=\\s|$)', 'gi');
   const parts = [];
   let lastIndex = 0;
   let found = false;
@@ -4128,17 +4155,70 @@ function splitIntentPhrases(text) {
   const src = String(text || '');
   re.lastIndex = 0;
   while ((m = re.exec(src))) {
-    found = true;
-    const before = src.slice(lastIndex, m.index).trim()
-      .replace(/(?:^|[\s,]+)(?:and\s+)?(?:i|we|you|they|he|she|i['’]ll|we['’]ll|you['’]ll|i['’]d|we['’]d)$/i, '').trim();
-    if (before && !/^(?:(?:so|and|yeah|okay|ok|well|then|um|i was thinking|i think|i guess|after that)[\s,.]*)+$/i.test(before)) parts.push(toActionText(before));
-    lastIndex = m.index + m[0].length;
     if (re.lastIndex === m.index) re.lastIndex++;
+    const raw = src.slice(lastIndex, m.index).trim();
+    const before = raw.replace(/(?:^|[\s,]+)(?:and\s+)?(?:i|we|you|they|he|she|i['’]ll|we['’]ll|you['’]ll|i['’]d|we['’]d)$/i, '').trim();
+    // A bare "need to" / "have to" starts a new to-do only after "we" / "I'll", a comma, or another lead-in ("the Johnsons need to sign" stays whole).
+    if (/^(?:need|have)\s+to$/i.test(m[1]) && !found && before && before === raw && !/[,;]$/.test(before)) continue;
+    found = true;
+    if (before && !/^(?:(?:so|and|yeah|okay|ok|well|then|um|hey|like|you know|i mean|i was thinking|i think|i guess|after that)[\s,.]*)+$/i.test(before)) parts.push(toActionText(before));
+    lastIndex = m.index + m[0].length;
   }
   const rest = src.slice(lastIndex).trim();
   if (rest) parts.push(toActionText(rest));
   if (!found) return null;
   return parts.filter(Boolean);
+}
+
+function cutWhere(s, re, ok) {
+  const g = new RegExp(re.source, 'gi');
+  const out = [];
+  let from = 0, m;
+  while ((m = g.exec(s))) {
+    if (!m[0].length) { g.lastIndex++; continue; }
+    if (!ok || ok(s.slice(from, m.index), s.slice(m.index + m[0].length))) { out.push(s.slice(from, m.index)); from = m.index + m[0].length; }
+  }
+  out.push(s.slice(from));
+  return out.map(x => x.trim()).filter(Boolean);
+}
+function wordCount(s) { return String(s || '').trim().split(/\s+/).filter(Boolean).length; }
+
+// One spoken block -> the separate to-dos in it. The rules, in order:
+// 1) a sentence end (Apple dictation's ". ")  2) "and then", "and also", "oh yeah", "oh and"
+// 3) a comma, "then", "next", "also" or "plus" right before a to-do word (call, buy, order, go…) or "I need to"
+// 4) "and" before call/text/email/buy/order/pick up/schedule/book/pay/send/grab/meet/remind, when both sides are 2+ words
+// 5) "I need to", "I gotta", "remind me to"… start a new to-do.  Then filler is trimmed and empty bits are dropped.
+function splitThoughts(text) {
+  const pieces = [];
+  splitSentences(text).forEach(s => cutWhere(s, HARD_BREAK_RE).forEach(h => cutWhere(h, SOFT_BREAK_RE).forEach(p => {
+    cutWhere(p, AND_BREAK_RE, (a, b) => wordCount(a) >= 2 && wordCount(b) >= 2).forEach(q => {
+      const ip = splitIntentPhrases(q);
+      pieces.push(...(ip && ip.length ? ip : [q]));
+    });
+  })));
+  // "Next week, order the dumpster": a day said on its own belongs to the to-do after it.
+  for (let i = pieces.length - 2; i >= 0; i--) {
+    const d = pieces[i].replace(/[\s.,!?…]+$/, '');
+    if (DATE_ONLY_RE.test(d)) { pieces[i + 1] = d + ' ' + pieces[i + 1]; pieces.splice(i, 1); }
+  }
+  return pieces.map(tidyVoicePart).filter(Boolean);
+}
+
+// Files every to-do in a block of speech. Returns { made: [items], command: true if a command or page add ran }.
+function fileThoughts(text) {
+  const out = { made: [], command: false };
+  splitThoughts(text).forEach(t => {
+    if (applyCommand(t)) { out.command = true; return; }
+    out.made.push(captureOpen ? handleCaptureText(t) : addItem(t));
+  });
+  return out;
+}
+
+// Files what parseAddToDest found: every listed item on its page, then any new to-do said after the page name.
+function fileParsedAdd(p) {
+  const made = (p.list || [p.text]).map(x => p.dest ? fileCapturedItem(x, p.dest, { allowCreate: !!p.explicit, explicit: p.explicit }) : addItem(x));
+  if (p.after) fileThoughts(p.after);
+  return made[0] || null;
 }
 
 function looksIncomplete(text) {
@@ -4362,22 +4442,55 @@ function resolveCaptureDest(name, allowCreate) {
 
 function parseAddToDest(raw, opts) {
   opts = opts || {};
-  const t = String(raw || '').trim();
+  const t = String(raw || '').trim().replace(/[\s.,!?…]+$/g, '');
   if (!t) return null;
-  // "put eggs on the grocery list". "on" only counts for a list or a page that exists ("put the dog on a leash" stays an item).
-  let m = t.match(/^(?:please[, ]+)?(?:add|put)\s+(.+?)\s+(?:on|onto)\s+(.+)$/i);
+  const m = t.match(/^(?:(?:please|hey|ok|okay|so|and|also|can you|could you|would you|will you|go ahead and)[\s,]+)*(?:add|put)\s+(.+)$/i);
   if (m) {
-    const dest = m[2].trim().replace(/[\s.,!?…]+$/g, '');
-    const oneDest = !/\s(?:on|onto|in|into|to(?!\s*-?\s*do\b))\s/i.test(' ' + dest + ' ');
-    if (oneDest && (/\S\s+list$/i.test(dest.replace(/^(?:(?:the|my|our)\s+)+/i, '')) || /^(?:(?:the|my|our)\s+)?grocer(?:y|ies)$/i.test(dest) || destMatches(dest).length)) return { text: m[1].trim(), dest, explicit: true };
+    const body = m[1];
+    // "add a note to call the inspector" is a to-do, not a page.
+    const note = body.match(/^(?:a|an)\s+(?:note|reminder|task|to-?do)\s+to\s+(.+)$/i);
+    if (note) return { text: note[1], dest: '', explicit: true, list: [note[1]] };
+    const cuts = [];
+    const re = /\s+(to(?!\s*-?\s*do\b)|into|in|onto|on)\s+/gi;
+    let x;
+    while ((x = re.exec(body))) cuts.push({ text: body.slice(0, x.index).trim(), word: x[1].toLowerCase(), dest: body.slice(x.index + x[0].length).trim().replace(/[\s,]+(?:please|thanks|thank you)$/i, '') });
+    const isList = d => { const n = d.replace(/^(?:(?:the|my|our)\s+)+/i, ''); return /\S\s+list$/i.test(n) || /^grocer(?:y|ies)$/i.test(n); };
+    const dueOnly = s => { const r = parseDuePhrase('xx ' + s); return !!r.due && r.text === 'xx'; };
+    const newTodo = s => new RegExp('^(?:' + TODO_VERB_SRC + '|' + INTENT_SRC + ')\\b', 'i').test(s);
+    // Words after a page that exists: more items for it ("grocery list milk and bread", "grocery list, and milk"),
+    // a date for the item ("jobs tomorrow"), or a new to-do ("grocery list call mom").
+    const prefix = d => {
+      if (destMatches(d).length) return null;
+      const p = pagePrefix(d);
+      if (!p) return null;
+      const rest = p.rest.replace(/^[\s.,;]+/, '');
+      if (/^[\s]*[,.;]/.test(p.rest) || /^(?:and|plus)\s/i.test(rest) || isList(p.name) || /^(?:(?:the|my|our)\s+)?grocer/i.test(p.name) || dueOnly(rest) || newTodo(rest)) return p;
+      return null;
+    };
+    const pick = cuts.find(c => c.text && destMatches(c.dest).length)                  // a page that exists
+      || cuts.find(c => c.text && prefix(c.dest))                                      // a page that exists, then more words
+      || cuts.find(c => c.text && c.word !== 'in' && c.word !== 'into' && isList(c.dest)) // "on the grocery list", "to the crew list"
+      || cuts.find(c => c.text && c.word === 'to' && !newTodo(c.dest) && wordCount(c.dest.replace(/^(?:(?:the|my|our)\s+)+/i, '')) <= 3); // a new page
+    if (pick) {
+      let dest = pick.dest, text = pick.text, more = '', after = '';
+      const p = prefix(dest);
+      if (p) {
+        dest = p.name;
+        more = p.rest.replace(/^[\s.,;]+/, '').replace(/^(?:and|plus|also)\s+/i, '').trim();
+        if (dueOnly(more)) { text += ' ' + more; more = ''; }
+        else if (newTodo(more)) { after = more; more = ''; }
+      }
+      // "milk, eggs, and bread" -> three items ("salt and pepper" with no comma stays one).
+      const split = s => s.split(/\s*,\s+(?:and\s+)?|\s*,\s*and\s+/).map(v => v.trim()).filter(Boolean);
+      const list = split(text).concat(more ? split(more) : []);
+      return { text: list[0], dest, explicit: true, list, after };
+    }
   }
-  m = t.match(/^(?:please[, ]+)?(?:add|put)\s+(.+?)\s+(?:to|in|into)\s+(.+)$/i);
-  if (m) return { text: m[1].trim(), dest: m[2].trim().replace(/[\s.,!?…]+$/g, ''), explicit: true };
   if (opts.allowBareTo) {
-    m = t.match(/^(.+?)\s+to\s+(.+)$/i);
-    if (m) {
-      const dest = m[2].trim().replace(/[\s.,!?…]+$/g, '');
-      if (dest && destMatches(dest, true).length) return { text: m[1].trim(), dest, explicit: false };
+    const b = t.match(/^(.+?)\s+to\s+(.+)$/i);
+    if (b) {
+      const dest = b[2].trim().replace(/[\s.,!?…]+$/g, '');
+      if (dest && destMatches(dest, true).length) return { text: b[1].trim(), dest, explicit: false };
     }
   }
   return null;
@@ -4437,40 +4550,24 @@ function fileCapturedItem(text, destName, opts) {
 
 function handleCaptureText(raw) {
   const parsed = parseAddToDest(raw, { allowBareTo: true });
-  if (parsed && parsed.text) {
-    return fileCapturedItem(parsed.text, parsed.dest, { allowCreate: !!parsed.explicit, explicit: parsed.explicit });
-  }
+  if (parsed && parsed.text) return fileParsedAdd(parsed);
   let text = String(raw || '').trim();
   text = text.replace(/^(?:please[, ]+)?(?:add|put)\s+/i, '').trim() || text;
   return fileCapturedItem(text, null, { allowCreate: false });
 }
 
-// "add eggs to grocery list and then call the dentist" is two thoughts: cut where the page name ends.
-// Returns [first, rest] or null. Commas before the page name ("add eggs, milk to …") are left alone.
-function splitAfterDest(raw) {
-  const head = raw.match(/^(?:(?:please|so|ok|okay|and|oh|alright)[\s,]+)*(?:add|put)\s+.+?\s+(?:to(?!\s*-?\s*do\b)|in|into|on|onto)\s+/i);
-  if (!head) return null;
-  const tail = raw.slice(head[0].length);
-  if (destMatches(tail, true).length) return null;
-  // The tail starts with a page that exists ("grocery list and call mom"): cut right after the page name.
-  let pageEnd = 0;
+// "grocery list milk and bread" -> { name: "grocery list", rest: " milk and bread" } when "Grocery List" is a page; else null.
+function pagePrefix(dest) {
+  let best = null;
+  dest = String(dest || '');
   categories.forEach(c => {
     const key = pageKey(c.name);
     if (key.length < 3) return;
     const word = key === 'grocery' ? '(?:grocery|groceries)' : key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-    const pm = tail.match(new RegExp('^(?:(?:the|my|our)\\s+)?' + word + '(?:\\s+list)?(?=[\\s.,!?…]+\\S)', 'i'));
-    if (pm && pm[0].length > pageEnd) pageEnd = pm[0].length;
+    const pm = dest.match(new RegExp('^(?:(?:the|my|our)\\s+)?' + word + '(?:\\s+list)?(?=[\\s.,!?…]+\\S)', 'i'));
+    if (pm && (!best || pm[0].length > best.name.length)) best = { name: pm[0], rest: dest.slice(pm[0].length) };
   });
-  if (pageEnd) {
-    const rest = tail.slice(pageEnd).replace(/^[\s.,!?…]+/, '').trim();
-    if (rest && (/^(?:and|then|also|plus|oh|so|but)\b/i.test(rest) || /[,.]/.test(tail.charAt(pageEnd)) || rest.split(/\s+/).length >= 2)) return [head[0] + tail.slice(0, pageEnd), rest];
-  }
-  const cuts = [/\s*,(?!\d)\s*/, VOICE_BREAK_RE, new RegExp('\\s+(?=(?:' + INTENT_SRC + ')\\s)', 'i'),
-    /\s+and\s+(?=(?:call|text|email|buy|pick\s+up|schedule|book|pay|remind|order|grab|get|send|fix|clean|finish|check)\b)/i]
-    .map(re => re.exec(tail)).filter(c => c && c.index > 0).sort((a, b) => a.index - b.index);
-  if (!cuts.length) return null;
-  const rest = tail.slice(cuts[0].index + cuts[0][0].length).trim().replace(/^(?:please|thanks|thank you)$/i, '');
-  return [head[0] + tail.slice(0, cuts[0].index), rest].filter(Boolean);
+  return best;
 }
 
 function applyCommand(cleanedRaw) {
@@ -4621,11 +4718,11 @@ function applyCommand(cleanedRaw) {
     return true;
   }
 
-  m = t.match(/^(.+)\s+due tomorrow$/);
+  m = t.match(/^(.+?)(?:\s+(?:is|are|was))?\s+due tomorrow$/);
   if (m) {
     let target = findItemByExactText(m[1]);
     if (!target) {
-      const nameMatch = cleanedRaw.match(/^(.+)\s+due tomorrow$/i);
+      const nameMatch = cleanedRaw.match(/^(.+?)(?:\s+(?:is|are|was))?\s+due tomorrow$/i);
       addItem((nameMatch ? nameMatch[1] : m[1]).trim());
       target = getLastAdded();
     }
@@ -4641,7 +4738,7 @@ function applyCommand(cleanedRaw) {
   // Bare “X to Ideas” is handled only while quick capture is open, so ordinary sentences stay items.
   const cap = parseAddToDest(cleanedRaw, { allowBareTo: !!captureOpen });
   if (cap && cap.text) {
-    fileCapturedItem(cap.text, cap.dest, { allowCreate: cap.explicit, explicit: cap.explicit });
+    fileParsedAdd(cap);
     return true;
   }
 
@@ -4682,48 +4779,11 @@ function handleVoice(raw) {
     return;
   }
 
-  // Apple dictation ends each spoken sentence with ". " -- every sentence is its own thought.
-  if (!/^(?:scratch that|delete that|correction)\b/i.test(cleaned.raw)) {
-    const sents = splitSentences(cleaned.raw);
-    if (sents.length > 1) { sents.forEach(t => handleVoice(tidyVoicePart(t))); return; }
-  }
+  // Commands that name an item ("move buy milk to Home", "correction …") are read whole, never split.
+  if (/^(?:correction|move|sub[\s-]?category|category|make category|give|set a deadline|scratch that,?\s+move)\b/i.test(stripVoiceWrap(cleaned.raw)) && applyCommand(cleaned.raw)) return;
 
-  const two = splitAfterDest(cleaned.raw);
-  if (two) { two.forEach(t => handleVoice(t)); return; }
-
-  if (applyCommand(cleaned.raw)) return;
-
-  if (captureOpen) {
-    handleCaptureText(cleaned.raw);
-    if (userWantsListening) setStatus('Listening…');
-    return;
-  }
-
-  const chunks = splitVoiceParts(cleaned.raw);
-  const parts = [];
-  chunks.forEach(chunk => {
-    const intentParts = splitIntentPhrases(chunk);
-    if (intentParts && intentParts.length) parts.push(...intentParts);
-    else parts.push(chunk);
-  });
-  for (let i = parts.length - 1; i >= 0; i--) {
-    parts[i] = tidyVoicePart(parts[i]);
-    if (!parts[i]) parts.splice(i, 1);
-  }
-  if (!parts.length) { setStatus(userWantsListening ? 'Listening…' : ''); return; }
-
-  const changed = parts.length > 1 || (parts.length === 1 && parts[0] !== cleaned.raw);
-  if (changed) {
-    parts.forEach(part => {
-      if (!part) return;
-      if (!applyCommand(part)) addItem(part);
-    });
-    setStatus(userWantsListening ? 'Listening…' : '');
-    return;
-  }
-
-  addItem(cleaned.raw);
-  setStatus(userWantsListening ? 'Listening…' : '');
+  const r = fileThoughts(cleaned.raw);
+  if (!r.command) setStatus(userWantsListening ? 'Listening…' : '');
 }
 
 
