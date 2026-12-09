@@ -2199,6 +2199,8 @@ html.nb-midturn .nb-curl-shine { opacity: 0.72; }
 
 /* ---- Settings page ---- */
 #nbSettingsPage[hidden] { display: none !important; }
+.nb-version { display: none; }
+html[data-theme="warm"] .nb-version { display: block; margin: 22px 0 8px; text-align: center; font-size: 12px; color: #8a7058; opacity: .8; letter-spacing: .02em; }
 #nbSettingsPage {
   position: relative;
   z-index: 1;

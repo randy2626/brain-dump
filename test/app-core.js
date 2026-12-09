@@ -1,4 +1,4 @@
-// Brain Dump TEST v43 (Dec 3 2026)
+// Brain Dump TEST v44 (Dec 8 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v43';
+const APP_VERSION = 'v44';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -3951,7 +3951,11 @@ let networkVoiceErrors = 0;
 let voiceRestartTimer = null;
 let voiceBuffer = '';
 let voiceBufferTimer = null;
-const DEFAULT_VOICE_PAUSE_MS = 1500;
+const DEFAULT_VOICE_PAUSE_MS = 2500;
+// v44: a thought that stops mid-sentence ("…I need you to", "…job 58 I") waits this long for the rest before it is saved.
+const VOICE_INCOMPLETE_WAIT_MS = 7000;
+// v44: if iPhone ends the mic mid-sentence, hold the words this long so the next mic tap finishes the thought.
+const VOICE_HOLD_MS = 12000;
 // iPhone/iPad (incl. iPadOS that reports as Mac). On iOS each recognition.start() can re-ask for the mic,
 // so we run ONE session per mic tap and never auto-restart there.
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && (navigator.maxTouchPoints || 0) > 1);
@@ -3959,7 +3963,8 @@ const IS_STANDALONE = !!((window.matchMedia && window.matchMedia('(display-mode:
 let voiceSessionStart = 0;
 let quickEnds = 0;            // consecutive sessions that ended almost immediately (non-iOS restart guard)
 const MAX_QUICK_ENDS = 5;
-let voiceDone = new Set();    // result indexes already turned into items in this session
+let voiceDone = new Map();    // v44: result index -> text already taken from it in this session
+let voiceHeard = '';          // v44: everything taken from final results this session (to drop iPhone resends)
 let voicePending = null;      // latest interim text not yet finalized { idx, text }
 let voiceErrorShown = false;  // an error message is on screen; don't overwrite it on end
 
@@ -4088,7 +4093,7 @@ function cleanTranscript(raw) {
 const WORD_NUMS = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
 
 // Longest first so "i have to" wins over a bare "have to".
-const INTENT_SRC = "(?:remind\\s+me\\s+(?:to|that|about)|i\\s+(?:also|really|still|probably)\\s+(?:need\\s+to|have\\s+to|got\\s+to|gotta|should(?!n))|i['’]?ve\\s+got\\s+to|i\\s+have\\s+got\\s+to|i['’]?m\\s+going\\s+to|i\\s+am\\s+going\\s+to|i['’]?m\\s+gonna|i\\s+am\\s+gonna|i\\s+have\\s+to|i\\s+need\\s+to|i\\s+want\\s+to|i\\s+got\\s+to|i\\s+gotta|i\\s+should(?!n)|i\\s+must|don['’]?t\\s+forget\\s+to|remember\\s+to|have\\s+to|need\\s+to)";
+const INTENT_SRC = "(?:remind\\s+me\\s+(?:to|that|about)|i\\s+(?:need|want)\\s+you\\s+to|i['’]?d\\s+like\\s+you\\s+to|i\\s+would\\s+like\\s+you\\s+to|i\\s+wanna|can\\s+you|could\\s+you|i\\s+(?:also|really|still|probably)\\s+(?:need\\s+to|have\\s+to|got\\s+to|gotta|should(?!n))|i['’]?ve\\s+got\\s+to|i\\s+have\\s+got\\s+to|i['’]?m\\s+going\\s+to|i\\s+am\\s+going\\s+to|i['’]?m\\s+gonna|i\\s+am\\s+gonna|i\\s+have\\s+to|i\\s+need\\s+to|i\\s+want\\s+to|i\\s+got\\s+to|i\\s+gotta|i\\s+should(?!n)|i\\s+must|don['’]?t\\s+forget\\s+to|remember\\s+to|have\\s+to|need\\s+to)";
 
 // Where one thought ends in ordinary talk. "next" does not split a date or place ("next Friday", "next door").
 const VOICE_BREAK_RE = /\s*(?:\bnext\b(?!\s+(?:week|weekend|month|year|time|door|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)|\b(?:and\s+then|and\s+also|and\s+oh(?:\s+yeah)?|oh\s+yeah|oh\s+and)\b)\s*/i;
@@ -4105,9 +4110,11 @@ const DATE_ONLY_RE = /^(?:(?:on|this|next|by)\s+)?(?:today|tonight|tomorrow|mond
 function tidyVoicePart(part) {
   let s = String(part || '').trim();
   const lead = /^(?:(?:so|like|and|also|then|plus|ok|okay|alright|all right|anyway|oh|yeah|yep|hey|please|probably|really|actually|you know(?!\s+(?:what|how|where|why|who|when|it)\b)|i mean(?!\s+(?:it|that|what)\b)|first thing|first off|(?:first|second|third|lastly|finally)(?=\s*,|\s*$)|next(?!\s+(?:week|weekend|month|year|time|door|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b))\b[\s,.]*)+/i;
-  const tail = /(?:[\s,]+(?:and then|and also|and|oh yeah|oh|so|then|please|thanks|thank you))+$/i;
+  const tail = /(?:[\s,]+(?:and then|and also|and|oh yeah|oh|so|then|please|thanks|thank you|um|uh|the|a|an|my|our|your|to|for|with|of|about|at|from|i (?:need|want) you|i (?:need|want|have|gotta|got|wanna|gonna)|i['’]?m|i['’]?ll|i|we))+$/i;
   const had = s;
-  s = s.replace(/^[\s.,;:!?…]+/, '').replace(lead, '').replace(tail, '').replace(/^[\s.,;:!?…]+/, '').trim();
+  s = s.replace(/^[\s.,;:!?…]+/, '').replace(lead, '');
+  if (!/\b(?:and|me|with)\s+i$/i.test(s)) s = s.replace(tail, '');
+  s = s.replace(/^[\s.,;:!?…]+/, '').trim();
   if (/^(?:i|we|i think|i guess|i mean|you know|and i|so i|i also)?$/i.test(s)) return '';
   return s === had ? s : toActionText(s);
 }
@@ -4183,6 +4190,15 @@ function cutWhere(s, re, ok) {
 }
 function wordCount(s) { return String(s || '').trim().split(/\s+/).filter(Boolean).length; }
 
+// v44: iPhone often sends a long run of speech with no punctuation ("…the truck is leaking look at job 76 invoice job 58").
+// In a long unpunctuated piece, a clear to-do verb starts a new to-do when the words before it end a thought.
+const RUNON_VERB_RE = /\s+(?=(?:put|add|call|text|e-?mail|order|invoice|look\s+(?:at|into)|pick\s+up|schedule|buy|pay|book|figure\s+out|fix|check\s+on|meet|send|grab|go\s+to|work\s+on|find|finish|bring|drop\s+off)\b)/i;
+const RUNON_STOP_RE = /^(?:to|and|or|i|we|you|he|she|they|i['’]ll|we['’]ll|gonna|wanna|gotta|need|needs|have|has|must|should|can|could|will|would|please|then|also|let['’]?s|me|us|him|her|them|the|a|an|my|your|his|our|their|this|that|go|come|phone|conference|video|zoom|sales|service|missed|return|quick|big|first|last|next|one|some|no|not|don['’]t|didn['’]t|did|do|does|just|really|probably|might|may|help|try|trying)$/i;
+function splitRunOn(q) {
+  if (wordCount(q) < 7 || /[.!?;,]/.test(q)) return [q];
+  return cutWhere(q, RUNON_VERB_RE, (a, b) => wordCount(a) >= 3 && wordCount(b) >= 2 && !RUNON_STOP_RE.test(a.trim().split(/\s+/).pop()));
+}
+
 // One spoken block -> the separate to-dos in it. The rules, in order:
 // 1) a sentence end (Apple dictation's ". ")  2) "and then", "and also", "oh yeah", "oh and"
 // 3) a comma, "then", "next", "also" or "plus" right before a to-do word (call, buy, order, go…) or "I need to"
@@ -4193,7 +4209,7 @@ function splitThoughts(text) {
   splitSentences(text).forEach(s => cutWhere(s, HARD_BREAK_RE).forEach(h => cutWhere(h, SOFT_BREAK_RE).forEach(p => {
     cutWhere(p, AND_BREAK_RE, (a, b) => wordCount(a) >= 2 && wordCount(b) >= 2).forEach(q => {
       const ip = splitIntentPhrases(q);
-      pieces.push(...(ip && ip.length ? ip : [q]));
+      (ip && ip.length ? ip : [q]).forEach(z => pieces.push(...splitRunOn(z)));
     });
   })));
   // "Next week, order the dumpster": a day said on its own belongs to the to-do after it.
@@ -4226,6 +4242,8 @@ function looksIncomplete(text) {
   if (!t) return true;
   if (new RegExp('(?:' + INTENT_SRC + ')$', 'i').test(t)) return true;
   if (/\b(?:to|and|or|the|a|an|my|our|your|for|with|of|in|on|at)\s*$/i.test(t)) return true;
+  // v44: "…job 58 I", "…I need you", "…the truck is", "…so": the rest is still coming.
+  if (/\b(?:i|we|they|he|she|i['’]?m|i['’]?ll|we['’]?ll|is|are|was|were|will|would|should|could|can|need|want|wanna|gonna|gotta|have|has|also|then|plus|but|so|because|about|from|by|into|onto|if|when|um|uh|like|just|you)\s*$/i.test(t)) return true;
   const stripped = t.replace(new RegExp('^(?:' + INTENT_SRC + ')\\s*', 'i'), '');
   if (stripped !== t) {
     const words = stripped.split(/\s+/).filter(Boolean);
@@ -4238,7 +4256,8 @@ function getVoicePauseMs() {
   const el = $('voicePause');
   if (!el) return DEFAULT_VOICE_PAUSE_MS;
   const v = parseInt(el.value, 10);
-  return Number.isFinite(v) ? v : DEFAULT_VOICE_PAUSE_MS;
+  if (!Number.isFinite(v)) return DEFAULT_VOICE_PAUSE_MS;
+  return v > 0 && v < 2000 ? 2000 : v; // v44: shorter pauses saved thoughts mid-sentence
 }
 
 function flushVoiceBuffer() {
@@ -4261,18 +4280,56 @@ function queueFinalTranscript(text) {
     handleVoice(pending + ' scratch that');
     return;
   }
-  if (voiceBuffer && !looksIncomplete(voiceBuffer)) {
+  if (voiceBuffer && !looksIncomplete(voiceBuffer) && !continuesThought(text)) {
     const prev = voiceBuffer;
     voiceBuffer = '';
     handleVoice(prev);
   }
   voiceBuffer = voiceBuffer ? (voiceBuffer + ' ' + text).replace(/\s+/g, ' ').trim() : text;
+  armVoiceTimer();
+  if (userWantsListening) setStatus('Listening… ' + voiceBuffer);
+}
+
+// v44: save the words after a pause; wait much longer when the thought stops mid-sentence.
+function armVoiceTimer(ms) {
   if (voiceBufferTimer) clearTimeout(voiceBufferTimer);
+  voiceBufferTimer = null;
+  if (!voiceBuffer) return;
+  const wait = ms || (looksIncomplete(voiceBuffer) ? Math.max(getVoicePauseMs(), VOICE_INCOMPLETE_WAIT_MS) : getVoicePauseMs());
   voiceBufferTimer = setTimeout(() => {
     voiceBufferTimer = null;
     flushVoiceBuffer();
-  }, pause);
-  if (userWantsListening) setStatus('Listening… ' + voiceBuffer);
+  }, wait);
+}
+// v44: words still coming in (not final yet) push the save back, so nothing is saved while you talk.
+function voiceStillTalking() { if (voiceBufferTimer) armVoiceTimer(); }
+// v44: iPhone ended the mic mid-sentence: keep the words; the next mic tap carries on, or they save in 12s.
+function holdVoiceBuffer() { armVoiceTimer(VOICE_HOLD_MS); }
+// v44: the words stop on a word that cannot end a thought ("…put eggs on the", "…job 58 I", "…I need you to").
+function endsMidSentence(text) {
+  const t = String(text || '').toLowerCase().trim().replace(/[\s.,!?…]+$/g, '');
+  return new RegExp('(?:' + INTENT_SRC + ')$', 'i').test(t) || /\b(?:to|and|or|the|a|an|my|our|your|for|with|of|i|we|you|they|he|she|i['’]?m|i['’]?ll|is|are|was|were|will|would|should|could|can|need|want|wanna|gonna|gotta|have|has|also|then|plus|but|so|because|about|from|into|onto|if|when|um|uh)$/i.test(t);
+}
+// v44: the next words carry on the same thought ("…job 58" + "tomorrow", "…the truck" + "is leaking").
+function continuesThought(text) {
+  return /^(?:and|or|but|with|for|to|at|on|in|by|from|about|because|so that|which|who|that|is|are|was|were|tomorrow|today|tonight|this|next|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d)\b/i.test(String(text || '').trim());
+}
+// v44: iPhone can resend a result (sometimes grown) or send the whole session so far again. Returns only new words.
+function voiceFreshWords(text, idx) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const norm = w => w.toLowerCase().replace(/[^a-z0-9']/g, '');
+  const after = prev => {
+    const p = String(prev || '').trim().split(/\s+/).filter(Boolean);
+    if (!p.length || p.length > words.length) return null;
+    for (let k = 0; k < p.length; k++) if (norm(p[k]) !== norm(words[k])) return null;
+    return words.slice(p.length).join(' ');
+  };
+  let fresh;
+  if (voiceDone.has(idx)) { const r = after(voiceDone.get(idx)); fresh = r == null ? '' : r; }
+  else { const r = after(voiceHeard); fresh = r == null ? words.join(' ') : r; }
+  voiceDone.set(idx, words.join(' '));
+  if (fresh) voiceHeard = (voiceHeard ? voiceHeard + ' ' : '') + fresh;
+  return fresh;
 }
 
 function stripVoiceWrap(t) {
@@ -4434,7 +4491,9 @@ function resolveCaptureDest(name, allowCreate) {
     return { cat: pickRecentDest(matches), how: 'recent' };
   }
   if (allowCreate && String(name || '').trim()) {
-    const r = placeCategory(String(name).trim().replace(/^(?:(?:the|my|our)\s+)+/i, ''), '');
+    let nm = String(name).trim().replace(/^(?:(?:the|my|our)\s+)+/i, '');
+    if (nm === nm.toLowerCase()) nm = nm.replace(/\b([a-z])([a-z']*)/g, (w, a, b, k) => (k && /^(?:of|and|the|for|to|on|in|at)$/.test(w) ? w : a.toUpperCase() + b)); // v44
+    const r = placeCategory(nm, '');
     if (r && r.cat) return { cat: r.cat, how: 'created' };
   }
   return { cat: getUnsortedCat(), how: 'unsorted' };
@@ -4469,7 +4528,7 @@ function parseAddToDest(raw, opts) {
     };
     const pick = cuts.find(c => c.text && destMatches(c.dest).length)                  // a page that exists
       || cuts.find(c => c.text && prefix(c.dest))                                      // a page that exists, then more words
-      || cuts.find(c => c.text && c.word !== 'in' && c.word !== 'into' && isList(c.dest)) // "on the grocery list", "to the crew list"
+      || cuts.find(c => c.text && isList(c.dest) && (/\slist$/i.test(c.dest) || (c.word !== 'in' && c.word !== 'into'))) // "on the grocery list", "in the mechanics list" (v44)
       || cuts.find(c => c.text && c.word === 'to' && !newTodo(c.dest) && wordCount(c.dest.replace(/^(?:(?:the|my|our)\s+)+/i, '')) <= 3); // a new page
     if (pick) {
       let dest = pick.dest, text = pick.text, more = '', after = '';
@@ -4482,7 +4541,7 @@ function parseAddToDest(raw, opts) {
       }
       // "milk, eggs, and bread" -> three items ("salt and pepper" with no comma stays one).
       const split = s => s.split(/\s*,\s+(?:and\s+)?|\s*,\s*and\s+/).map(v => v.trim()).filter(Boolean);
-      const list = split(text).concat(more ? split(more) : []);
+      const list = split(text).concat(more ? split(more) : []).map(v => (/^(?:a|an)\s+(?!(?:lot|few|couple|bunch|dozen|little)\b)\S+/i.test(v) ? v.replace(/^(?:a|an)\s+/i, '') : v)); // v44
       return { text: list[0], dest, explicit: true, list, after };
     }
   }

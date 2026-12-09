@@ -1,4 +1,4 @@
-// Brain Dump TEST v43 (Dec 3 2026)
+// Brain Dump TEST v44 (Dec 8 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -12,17 +12,16 @@ if (window.SpeechRecognition || window.webkitSpeechRecognition) {
       const res = e.results[i];
       const text = (res[0] && res[0].transcript || '').trim();
       if (!res.isFinal) {
-        if (text) voicePending = { idx: i, text };
+        if (text) { voicePending = { idx: i, text }; voiceStillTalking(); }
         if (text && userWantsListening) {
           const pending = voiceBuffer ? voiceBuffer + ' ' + text : text;
           setStatus('Listening… ' + pending);
         }
         continue;
       }
-      if (voiceDone.has(i)) continue;   // iOS can resend earlier finals; never add twice
-      voiceDone.add(i);
+      const fresh = voiceFreshWords(text, i);   // v44: iOS resends finals, sometimes grown; keep only new words
       if (voicePending && voicePending.idx <= i) voicePending = null;
-      if (text) queueFinalTranscript(text);
+      if (fresh) queueFinalTranscript(fresh);
     }
   };
   recognition.onerror = e => {
@@ -53,12 +52,13 @@ if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   recognition.onend = () => {
     // Words still on screen that never got marked final (common on iPhone when you stop): keep them.
     if (voicePending && voicePending.text) {
-      const t = voicePending.text;
+      const t = voiceFreshWords(voicePending.text, voicePending.idx);
       voicePending = null;
-      queueFinalTranscript(t);
+      if (t) queueFinalTranscript(t);
     }
     voicePending = null;
-    voiceDone = new Set();
+    voiceDone = new Map();
+    voiceHeard = '';
     const lasted = Date.now() - (voiceSessionStart || 0);
     if (userWantsListening && !fatalVoiceError && !IS_IOS) {
       // Desktop browsers end sessions on silence; restart, but never loop on instant ends.
@@ -91,9 +91,11 @@ if (window.SpeechRecognition || window.webkitSpeechRecognition) {
     // iPhone: one session per tap (restarting would make iOS ask for the mic again).
     const endedByIOS = IS_IOS && userWantsListening && !fatalVoiceError;
     userWantsListening = false;
-    flushVoiceBuffer();
+    const held = endedByIOS && voiceBuffer && endsMidSentence(voiceBuffer);
+    if (held) holdVoiceBuffer(); else flushVoiceBuffer();
     resetMicUI(false);
-    if (endedByIOS && !voiceErrorShown) {
+    if (held) setStatus('Mic paused mid-thought. Tap 🎤 to finish it: ' + voiceBuffer);
+    else if (endedByIOS && !voiceErrorShown) {
       if (!/^(Dropped|Removed)/.test(micStatus.textContent || '')) setStatus('Mic paused. Tap 🎤 to keep going.');
     }
     if (IS_IOS) maybeShowMicTip();
@@ -199,7 +201,8 @@ function startMic() {
   networkVoiceErrors = 0;
   quickEnds = 0;
   voiceErrorShown = false;
-  voiceDone = new Set();
+  voiceDone = new Map();
+  voiceHeard = '';
   voicePending = null;
   voiceSessionStart = Date.now();
   userWantsListening = true;
@@ -1023,6 +1026,11 @@ render();
     var more = document.createElement("div");
     more.id = "nbMoreSettings";
     settings.appendChild(more);
+    var ver = document.createElement("div");
+    ver.id = "nbVersion";
+    ver.className = "nb-version";
+    ver.textContent = "Brain Dump " + (typeof APP_VERSION === "string" ? APP_VERSION : "") + (/\btest\b/i.test(location.pathname || "") ? " TEST" : "");
+    settings.appendChild(ver);
     var list = $("list");
     if (list && list.parentNode) list.parentNode.insertBefore(settings, list.nextSibling);
     else body.appendChild(settings);
