@@ -1,4 +1,4 @@
-// Brain Dump TEST v45 (Dec 10 2026)
+// Brain Dump TEST v46 (Dec 10 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v46';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -491,7 +491,7 @@ function openDueSheet(it, opts) {
 let searchQuery = '';
 function matchesSearch(it, q) {
   if (!q) return true;
-  return String(it.text || '').toLowerCase().includes(q) || String(it.category || '').toLowerCase().includes(q) || String(it.why || '').toLowerCase().includes(q) || String(it.note || '').toLowerCase().includes(q) || (it.people || []).join(' ').toLowerCase().includes(q);
+  return String(it.text || '').toLowerCase().includes(q) || String(it.category || '').toLowerCase().includes(q) || String(it.why || '').toLowerCase().includes(q) || String(it.note || '').toLowerCase().includes(q) || (Array.isArray(it.people) ? it.people : []).join(' ').toLowerCase().includes(q);
 }
 
 // ---------- Trackers ----------
@@ -1394,7 +1394,7 @@ function whyLineHTML(it) {
 }
 // v45: what was said with a to-do, who it involves, and when it repeats.
 function noteLineHTML(it) { return it && it.note ? '<div class="item-note">' + esc(it.note) + '</div>' : ''; }
-function peopleTagHTML(it) { return it && it.people && it.people.length ? it.people.map(p => '<span class="person-tag" title="Involves ' + esc(p) + '">' + esc(p) + '</span>').join('') : ''; }
+function peopleTagHTML(it) { return it && Array.isArray(it.people) && it.people.length ? it.people.filter(p => typeof p === 'string').map(p => '<span class="person-tag" title="Involves ' + esc(p) + '">' + esc(p) + '</span>').join('') : ''; }
 function repeatTagHTML(it) { return it && it.repeat && it.repeat.days && it.repeat.days.length ? '<span class="repeat-tag" title="Repeats">↻ ' + esc(repeatLabel(it.repeat.days)) + '</span>' : ''; }
 function focusTagHTML(it) { return isFocusItem(it) ? '<span class="focus-tag" title="Focus this week">★</span>' : ''; }
 function friendApplyPending(it) {
@@ -4962,21 +4962,54 @@ function addNote(it, text) {
   text = text.charAt(0).toUpperCase() + text.slice(1);
   if (it.note && it.note.toLowerCase().includes(text.toLowerCase())) return;
   it.note = it.note ? it.note + ' · ' + text : text;
-  const who = findPeople(text).filter(n => !(it.people || []).includes(n));
-  if (who.length) it.people = (it.people || []).concat(who);
+  const had = Array.isArray(it.people) ? it.people.filter(p => typeof p === 'string') : [];
+  const who = findPeople(text).filter(n => !had.includes(n));
+  if (who.length) it.people = had.concat(who);
 }
 
 // People: only clear patterns ("with Nate", "ask Sarah", "Sarah needs to…"), never any capital word.
-const NAME_STOP_RE = /^(?:I|The|A|An|Mom|Dad|Me|Us|Him|Her|Them|You|It|God|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|Christmas|Easter|Thanksgiving|Home|Work|Admin|Errands|Family|Health|Ideas|Groceries)$/;
+const NAME_STOP_RE = /^(?:I|The|A|An|Mom|Dad|Me|Us|Him|Her|Them|You|It|We|He|She|They|This|That|These|Those|There|Someone|Somebody|Everyone|Everybody|Nobody|Who|God|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|Christmas|Easter|Thanksgiving|Home|Work|Admin|Errands|Family|Health|Ideas|Groceries)$/;
+// v46: names the phone did not capitalize ("ask sarah") count when they are common first names or already tagged on another to-do.
+// Names that are also everyday words (bill, mark, will, may…) only count when capitalized.
+const FIRST_NAMES = new Set(('aaron adam alan albert alex alice amanda amber amy andrew andy angela anna anne anthony ashley austin barb barbara ben '
+  + 'beth betty bev beverly brad brandon brenda brett brian brittany brooke bruce bryan caleb carl carla carol caroline carrie casey cathy chad '
+  + 'charles charlie cheryl chris christina christine christopher cindy claire cody colin connie craig crystal curtis cynthia dale dan dana daniel '
+  + 'danielle danny darren dave david dean deb debbie deborah denise dennis derek diane dianne dick donna doug douglas drew dustin dylan eric erica '
+  + 'erik erin ethan evan gary george gina greg gregory hannah heather heidi holly ian jacob jake james jamie jan jane janet jared jason jeff '
+  + 'jeffrey jen jenna jennifer jenny jeremy jerry jesse jessica jill jim jimmy joan joe joel john johnny jon jonathan jordan jose joseph josh '
+  + 'joshua joyce judy julie justin karen kate katie kathy kay keith kelly ken kendra kenny kevin kim kirk kris kristen kristin kurt kyle larry '
+  + 'laura lauren leah lee linda lisa logan lori lucas luke lynn mandy marcus maria marie marilyn mary matt matthew megan melissa michael '
+  + 'michelle mike mitch molly monica morgan nancy nate nathan nick nicole noah pam pamela patrick paul peggy pete peter phil randy rebecca '
+  + 'rick ricky rob robert robin rod roger ron ronald ross russ ryan sam samantha sandra sandy sara sarah scott sean seth shane shannon sharon '
+  + 'shawn shelly sherry stacy stephanie steve steven sue susan tammy tanya tara ted teresa terry thomas tim timothy tina todd tom tommy tony '
+  + 'tracy travis trevor troy tyler valerie vicki vince wade wayne wendy zach zachary').split(' ')
+  // also everyday words (a month, a verb, a thing): these need a capital to count
+  .filter(n => !/^(?:sandy|holly|robin|amber|crystal|rod|dale|wade|jan|drew|rob|sue|nick|terry|lee|austin|kay|dick|sharon|joy|faith|hope|dawn|summer)$/.test(n)));
+function knownPeople() {
+  const out = new Set();
+  // Only real first names, so one odd tag ("Plumber") does not turn the word into a person everywhere.
+  (items || []).forEach(i => (Array.isArray(i.people) ? i.people : []).forEach(p => { if (typeof p === 'string' && /^[A-Z][a-z]+$/.test(p) && !PAGE_GUESS.some(g => g.words.test(p))) out.add(p.toLowerCase()); }));
+  return out;
+}
 function findPeople(s) {
   s = String(s || '');
   const out = [];
-  const add = n => { if (n && /^[A-Z][a-z]+$/.test(n) && !NAME_STOP_RE.test(n) && !out.includes(n)) out.push(n); };
+  let known = null;
+  const asName = n => {
+    if (!n) return '';
+    if (/^[A-Z][a-z]+$/.test(n)) return n;
+    if (!/^[a-z]+$/.test(n)) return '';
+    if (!known) known = knownPeople();
+    return FIRST_NAMES.has(n) || known.has(n) ? n.charAt(0).toUpperCase() + n.slice(1) : '';
+  };
+  const add = raw => { const n = asName(raw); if (n && !NAME_STOP_RE.test(n) && !PAGE_GUESS.some(g => g.words.test(n)) && !out.includes(n)) out.push(n); };
   const re = /\b(?:with|ask|tell|text|e-?mail|remind|ping|message)\s+([A-Za-z]+)\b/gi;
   let m;
   while ((m = re.exec(s))) add(m[1]);
-  const lead = s.match(/^([A-Z][a-z]+)\s+(?:needs\s+to|wants\s+to|should|is supposed to)\b/);
-  if (lead && !PAGE_GUESS.some(g => g.words.test(lead[1]))) add(lead[1]); // "Payroll needs to run" is not a person
+  // "Sarah needs to…": the first word of a to-do is always capitalized, so only a known first name counts here
+  // ("Plumber should come", "We should call", "Payroll needs to run" are not people).
+  const lead = s.match(/^([A-Za-z]+)\s+(?:needs\s+to|wants\s+to|should|is supposed to)\b/i);
+  if (lead) { if (!known) known = knownPeople(); const w = lead[1].toLowerCase(); if (FIRST_NAMES.has(w) || known.has(w)) add(w.charAt(0).toUpperCase() + w.slice(1)); }
   return out;
 }
 
@@ -5071,13 +5104,37 @@ function plainListPiece(v, k) {
   if (k > 0 && /^[A-Z]/.test(v)) return false;             // "Tom, Dick and Harry" are names
   return !new RegExp('^(?:' + TODO_VERB_SRC + ')\\b', 'i').test(v);
 }
+// v46: everyday things, so a list said with no commas ("milk dog food and paper towels") can still be split.
+// Two-word things come first so "dog food" is one thing; "salt and pepper" is one thing.
+const LIST_THINGS = ('salt and pepper|peanut butter|ground beef|orange juice|ice cream|dog food|cat food|cat litter|dog treats|paper towels|toilet paper|'
+  + 'paper plates|trash bags|garbage bags|dish soap|laundry soap|laundry detergent|hand soap|light bulbs|aluminum foil|tin foil|plastic wrap|zip bags|'
+  + 'work gloves|coffee filters|sour cream|cream cheese|hot dogs|lunch meat|milk|eggs|bread|butter|cheese|coffee|tea|sugar|flour|rice|pasta|cereal|'
+  + 'oatmeal|bananas|apples|oranges|grapes|berries|strawberries|lettuce|salad|tomatoes|potatoes|onions|carrots|celery|chicken|beef|pork|bacon|ham|'
+  + 'turkey|fish|yogurt|juice|water|soda|pop|beer|wine|ice|chips|crackers|cookies|snacks|jelly|jam|ketchup|mustard|mayo|tortillas|buns|napkins|'
+  + 'detergent|soap|shampoo|conditioner|toothpaste|deodorant|batteries|diapers|wipes|foil|sponges|bleach|kleenex|tissues|vitamins').split('|');
+const LIST_THINGS_RE = new RegExp('^(?:(?:some|a|an|more)\\s+)?(' + LIST_THINGS.map(x => x.replace(/\s+/g, '\\s+')).join('|') + ')\\b\\s*(?:,\\s*)?(?:and\\s+)?', 'i');
+function splitThings(rest) {
+  let s = String(rest || '').trim().replace(/[\s.!?]+$/, '');
+  const out = [];
+  while (s) {
+    const m = s.match(LIST_THINGS_RE);
+    if (!m || !m[0].length) return null;
+    out.push(m[1].replace(/\s+/g, ' '));
+    s = s.slice(m[0].length).trim();
+  }
+  return out.length >= 2 ? out : null;
+}
 function splitVoiceList(t) {
   const d = parseDuePhrase(t, new Date(bdNow()));
   const body = (d.due ? d.text : t).trim();
   const m = body.match(/^((?:pick\s+up|buy|get|grab|order)\s+)?([\s\S]+)$/i);
   if (!m) return null;
   const verb = m[1] || '', rest = m[2];
-  if (!/,/.test(rest)) return null;
+  if (!/,/.test(rest)) {
+    const things = splitThings(rest);
+    if (things && !verb && things.length < 3) return null; // "beer and ice" with no verb stays one
+    return things ? things.map(v => toActionText(v) + (d.due && d.phrase ? ' ' + d.phrase : '')) : null;
+  }
   const bits = rest.split(/\s*,\s*(?:and\s+)?|\s*,?\s+and\s+/).map(v => v.trim()).filter(Boolean);
   if (!(bits.length >= 3 || (verb && bits.length >= 2)) || !bits.every(plainListPiece)) return null;
   // No shopping verb: only a list of things ("milk, eggs, bread"), not "wash windows, gutters and siding".
