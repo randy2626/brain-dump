@@ -1,4 +1,4 @@
-// Brain Dump TEST v44 (Dec 8 2026)
+// Brain Dump TEST v45 (Dec 10 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -320,6 +320,8 @@ function esc(s) {
 // ---------- Due dates ----------
 const DUE_WEEKDAYS = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
 const DUE_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DUE_MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+const DUE_MONTH_SRC = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const DUE_SUBJECT_RE = /^(i|i'm|im|i've|ive|i'd|we|we're|were|it|it's|its|that|that's|thats|he|she|they|you|there|today|yesterday)\b/i;
 const DUE_BLOCK_BEFORE = /(?:^|\s)(about|every|each|last|since|until|till|from|black|good|past|of|a|the|than|was|were|is|are|after|day|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i;
 
@@ -335,6 +337,29 @@ function parseDuePhrase(input, now) {
   const original = String(input || '');
   const s = original.replace(/[\s.!?,;]+$/, '');
   const days = DUE_WEEKDAYS.join('|');
+  // v45: "Mom's birthday is December 22nd", "call the bank Dec 15", "truck by December 31st".
+  const md = s.match(new RegExp('^(.*?\\S)[\\s,]+((?:(?:due|by|on|before|is|are|was|for)\\s+){0,2})(' + DUE_MONTH_SRC + ')\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?$', 'i'));
+  if (md) {
+    const mo = DUE_MONTHS.indexOf(md[3].slice(0, 3).toLowerCase()), n = +md[4];
+    const today = startOfDay(now);
+    let d = new Date(today.getFullYear(), mo, n);
+    if (mo >= 0 && n >= 1 && n <= 31 && d.getMonth() === mo) {
+      if (d < today) d = new Date(today.getFullYear() + 1, mo, n);
+      return { text: md[1].replace(/\s+(?:is|are|was)$/i, ''), due: atNoon(d), phrase: s.slice(md[1].length).trim().replace(/^[\s,]+/, '') };
+    }
+  }
+  // v45: "by the end of the month" -> the last day of this month.
+  const eom = s.match(/^(.*?\S)[\s,]+(?:(?:due|by|before|at|is)\s+)?(?:the\s+)?end\s+of\s+(?:the\s+|this\s+)?month$/i);
+  if (eom) {
+    const today = startOfDay(now);
+    return { text: eom[1], due: atNoon(new Date(today.getFullYear(), today.getMonth() + 1, 0)), phrase: s.slice(eom[1].length).trim() };
+  }
+  // v45: "Tuesday or Wednesday next week": due the first day, both stay in the words.
+  const orDay = s.match(new RegExp('^(.*?\\S)\\s+((?:on\\s+)?(' + days + ')\\s+or\\s+(?:' + days + '))(\\s+next\\s+week)?$', 'i'));
+  if (orDay) {
+    const r = parseDuePhrase('xx ' + (orDay[4] ? 'next ' : '') + orDay[3], now);
+    if (r.due) return { text: orDay[1] + ' ' + orDay[2], due: r.due, phrase: orDay[2] + (orDay[4] || '') };
+  }
   // "call Bob tomorrow at 3" / "Thursday morning": the day sets the date and the words stay as said.
   const timed = s.match(/^(.*\S)\s+(?:at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.?m\.?|p\.?m\.?))?|at\s+noon|in\s+the\s+(?:morning|afternoon|evening)|morning|afternoon|evening|night)$/i);
   if (timed) {
@@ -466,7 +491,7 @@ function openDueSheet(it, opts) {
 let searchQuery = '';
 function matchesSearch(it, q) {
   if (!q) return true;
-  return String(it.text || '').toLowerCase().includes(q) || String(it.category || '').toLowerCase().includes(q) || String(it.why || '').toLowerCase().includes(q);
+  return String(it.text || '').toLowerCase().includes(q) || String(it.category || '').toLowerCase().includes(q) || String(it.why || '').toLowerCase().includes(q) || String(it.note || '').toLowerCase().includes(q) || (it.people || []).join(' ').toLowerCase().includes(q);
 }
 
 // ---------- Trackers ----------
@@ -1367,6 +1392,10 @@ function whyLineHTML(it) {
   if (it.whyGoal) parts.push('<span class="why-goal">for ' + esc(goalShort(it.whyGoal)) + '</span>');
   return '<div class="item-why" title="Why this matters">↳ ' + parts.join(' · ') + '</div>';
 }
+// v45: what was said with a to-do, who it involves, and when it repeats.
+function noteLineHTML(it) { return it && it.note ? '<div class="item-note">' + esc(it.note) + '</div>' : ''; }
+function peopleTagHTML(it) { return it && it.people && it.people.length ? it.people.map(p => '<span class="person-tag" title="Involves ' + esc(p) + '">' + esc(p) + '</span>').join('') : ''; }
+function repeatTagHTML(it) { return it && it.repeat && it.repeat.days && it.repeat.days.length ? '<span class="repeat-tag" title="Repeats">↻ ' + esc(repeatLabel(it.repeat.days)) + '</span>' : ''; }
 function focusTagHTML(it) { return isFocusItem(it) ? '<span class="focus-tag" title="Focus this week">★</span>' : ''; }
 function friendApplyPending(it) {
   if (!it || !pendingWhyGoal) return;
@@ -2147,7 +2176,7 @@ function render() {
       </div>` : '';
     const menu = !selectMode ? `<button type="button" class="item-menu" data-id="${it.id}" aria-label="Item actions">⋯</button>` : '';
     return `<div class="item ${it.selected?'selected':''} ${it.ghosted?'ghosted':''} ${isSpot?'working':''}" draggable="true" data-id="${it.id}" style="background:${it.color||'#1e1e28'};color:#111;">
-        <div class="item-text"><span class="main">${esc(it.text)}</span> ${due}${yet}${ask}${focusTagHTML(it)}${fin}${whyLineHTML(it)}${hint}${decide}</div>
+        <div class="item-text"><span class="main">${esc(it.text)}</span> ${due}${repeatTagHTML(it)}${peopleTagHTML(it)}${yet}${ask}${focusTagHTML(it)}${fin}${noteLineHTML(it)}${whyLineHTML(it)}${hint}${decide}</div>
         ${subBtn}
         ${menu}
         ${!it.ghosted ? `<button type="button" class="done" data-id="${it.id}" aria-label="Mark done" style="background:#22c55e;border:none;color:#fff;border-radius:50%;width:28px;height:28px;">✓</button>` : ''}
@@ -2548,10 +2577,35 @@ function addItem(text, opts) {
   opts = opts || {};
   text = (text || itemInput.value).trim();
   if (!text) return;
-  const cat = opts.category !== undefined ? opts.category : currentCat;
+  let cat = opts.category !== undefined ? opts.category : currentCat;
   const looksLikeTracker = !!parseTrackerPhrase(text);
-  const parsedDue = looksLikeTracker ? { text, due: null } : parseDuePhrase(text, new Date());
-  if (parsedDue.due && typeof findItemByExactText === 'function') {
+  // v45: "gym Monday, Wednesday and Friday every week" / "trash every Tuesday" repeat.
+  const rep = looksLikeTracker ? null : parseRepeat(text);
+  if (rep) text = rep.text;
+  const parsedDue = looksLikeTracker ? { text, due: null } : (rep ? { text, due: nextRepeatDay(rep.days, new Date(bdNow()), true), phrase: '' } : parseDuePhrase(text, new Date(bdNow())));
+  // v45: the same to-do said twice in one spoken dump updates the first one instead of making a copy.
+  if (inVoice()) {
+    const twin = dumpTwin(parsedDue.text);
+    if (twin) {
+      if (opts.category !== undefined && opts.category !== twin.category) {
+        const c = findCat(opts.category);
+        twin.category = opts.category; twin.color = c ? c.color : (isUnsortedName(opts.category) ? '#ffffff' : getColor(opts.category));
+      }
+      if (parsedDue.due) { twin.due = parsedDue.due.toISOString(); if (parsedDue.phrase) twin.dueText = parsedDue.phrase; }
+      if (rep) twin.repeat = { days: rep.days };
+      lastAddedId = twin.id; dumpLastItemId = twin.id;
+      voiceMade.push(twin);
+      if (!opts.keepInput) { itemInput.value = ''; autoGrowInput(); }
+      save(); render();
+      return twin;
+    }
+    // v45: no page named and none open: a page you already have that fits ("payroll" -> Admin).
+    if (opts.category === undefined && (!cat || isUnsortedName(cat))) {
+      const g = guessPage(parsedDue.text, voiceSomeday);
+      if (g) { cat = g; setStatus('Got it — in ' + g + '.'); }
+    }
+  }
+  if (parsedDue.due && !rep && typeof findItemByExactText === 'function') {
     const existing = findItemByExactText(parsedDue.text);
     if (existing) {
       existing.due = parsedDue.due.toISOString();
@@ -2570,12 +2624,23 @@ function addItem(text, opts) {
     category: cat,
     color: cat ? (isUnsortedName(cat) ? '#ffffff' : getColor(cat)) : '#ffffff',
     ghosted: false, finishedAt: null, due: parsedDue.due ? parsedDue.due.toISOString() : null, deleted: false, selected: false,
-    createdAt: bdNow()
+    createdAt: bdNow(), seq: nextItemSeq()
   };
-  if (parsedDue.due) it.dueText = parsedDue.phrase;
+  if (parsedDue.due && parsedDue.phrase) it.dueText = parsedDue.phrase;
+  if (rep) it.repeat = { days: rep.days };
   friendApplyPending(it);
+  // v45: a spoken dump reads top to bottom in the order it was said.
+  const tailIdx = inVoice() && opts.place !== 'end' ? dumpTailIndex() : -1;
   if (opts.place === 'end') items.push(it);
+  else if (tailIdx >= 0) items.splice(tailIdx + 1, 0, it);
   else items.unshift(it);
+  if (inVoice()) {
+    const who = findPeople(it.text);
+    if (who.length) it.people = who;
+    it.dump = dumpTouch();
+    dumpTailId = it.id; dumpLastItemId = it.id;
+    voiceMade.push(it);
+  }
   lastAddedId = it.id;
   if (typeof window.__bdCompareOnAdd === 'function') { try { window.__bdCompareOnAdd(it); } catch (e) {} }
   if (!opts.keepInput) { itemInput.value = ''; autoGrowInput(); }
@@ -2677,6 +2742,16 @@ listEl.addEventListener('click', e => {
   if (t.classList.contains('done') && itemEl) {
     const it = items.find(i => i.id == itemEl.dataset.id);
     if (!it) return;
+    // v45: a repeating to-do comes back with its next day instead of being finished.
+    if (it.repeat && it.repeat.days && it.repeat.days.length) {
+      const was = it.due, wasText = it.dueText, now = new Date(bdNow());
+      const base = it.due && new Date(it.due) > now ? new Date(it.due) : now;
+      it.due = nextRepeatDay(it.repeat.days, base, false).toISOString();
+      delete it.dueText;
+      save(); render();
+      showVoiceToast('Nice. Next one: ' + dueLabel(it.due, now).replace(/^due /, ''), () => { it.due = was; if (wasText) it.dueText = wasText; save(); render(); });
+      return;
+    }
     it.ghosted = true;
     it.finishedAt = new Date(bdNow()).toISOString();
     it.doneAt = bdNow();
@@ -4020,7 +4095,8 @@ function showVoiceToast(msg, undoFn, ms) {
   span.style.cssText = 'min-width:0;overflow:hidden;white-space:normal;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;'; el.appendChild(span);
   if (undoFn) {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'vt-undo'; b.textContent = 'Undo';
+    b.type = 'button'; b.className = 'vt-undo'; b.textContent = showVoiceToast.label || 'Undo';
+    showVoiceToast.label = '';
     b.style.cssText = 'flex:0 0 auto;background:none;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:8px;padding:6px 12px;font-size:15px;min-height:36px;cursor:pointer;';
     b.onclick = () => { hideVoiceToast(); try { undoFn(); } catch (e) {} };
     el.appendChild(b);
@@ -4071,12 +4147,18 @@ function getLastAdded() {
     const it = items.find(i => i.id === lastAddedId && !i.deleted);
     if (it) return it;
   }
-  return items.find(i => !i.deleted) || null;
+  return newestLive()[0] || null;
 }
 
 function refreshLastAdded() {
-  const it = items.find(i => !i.deleted);
+  const it = newestLive()[0];
   lastAddedId = it ? it.id : null;
+}
+// v45: newest first by when it was added (a spoken dump is stored in spoken order, so list position is not age).
+function itemAge(i) { return i.seq || i.createdAt || 0; }
+function newestLive() {
+  return items.map((it, k) => ({ it, k })).filter(x => !x.it.deleted)
+    .sort((a, b) => (itemAge(b.it) - itemAge(a.it)) || (a.k - b.k)).map(x => x.it);
 }
 
 function cleanTranscript(raw) {
@@ -4102,7 +4184,7 @@ const VOICE_BREAK_RE = /\s*(?:\bnext\b(?!\s+(?:week|weekend|month|year|time|door
 const TODO_VERB_SRC = "(?:call|text|e-?mail|buy|get|grab|pick\\s+up|order|send|schedule|book|pay|meet|measure|fix|go|head|bring|take|finish|clean|check|write|sign|mail|print|cancel|return|file|look\\s+(?:at|into)|follow\\s+up|set\\s+up|drop|haul|load|unload|install|replace|deliver|remind|tell|ask|swing\\s+by|stop\\s+by|add|put|move|deposit|invoice)";
 const AND_VERB_SRC = "(?:call|text|e-?mail|buy|order|pick\\s+up|schedule|book|pay|send|grab|meet|remind)";
 const HARD_BREAK_RE = /\s*,?\s*\b(?:and\s+then|and\s+also|and\s+oh(?:\s+yeah)?|oh\s+yeah|oh\s+and)\b[\s,]*/i;
-const SOFT_BREAK_RE = new RegExp('\\s*(?:,\\s*(?:(?:and|then|also|plus|next)\\s+)?|\\s(?:then|next|also|plus)\\s+)(?=(?:' + TODO_VERB_SRC + '|' + INTENT_SRC + ')\\b)', 'i');
+const SOFT_BREAK_RE = new RegExp('\\s*(?:,\\s*(?:(?:and|then|also|plus|next|so)\\s+)?|\\s(?:then|next|also|plus)\\s+)(?=(?:' + TODO_VERB_SRC + '|' + INTENT_SRC + ')\\b)', 'i');
 const AND_BREAK_RE = new RegExp('\\s+and\\s+(?=' + AND_VERB_SRC + '\\b)', 'i');
 const DATE_ONLY_RE = /^(?:(?:on|this|next|by)\s+)?(?:today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$|^next\s+week$/i;
 
@@ -4221,7 +4303,13 @@ function splitThoughts(text) {
 }
 
 // Files every to-do in a block of speech. Returns { made: [items], command: true if a command or page add ran }.
+// v45: while speaking, each sentence goes through fileSpokenSentence (chit-chat, notes, lists, labels…).
 function fileThoughts(text) {
+  if (inVoice()) {
+    const out = { made: [], command: false };
+    splitSentences(text).forEach(s => fileSpokenSentence(s, out));
+    return out;
+  }
   const out = { made: [], command: false };
   splitThoughts(text).forEach(t => {
     if (applyCommand(t)) { out.command = true; return; }
@@ -4233,6 +4321,7 @@ function fileThoughts(text) {
 // Files what parseAddToDest found: every listed item on its page, then any new to-do said after the page name.
 function fileParsedAdd(p) {
   const made = (p.list || [p.text]).map(x => p.dest ? fileCapturedItem(x, p.dest, { allowCreate: !!p.explicit, explicit: p.explicit }) : addItem(x));
+  if (p.note && made[0]) { addNote(made[0], p.note); save(); render(); }
   if (p.after) fileThoughts(p.after);
   return made[0] || null;
 }
@@ -4358,10 +4447,9 @@ function parseDeleteCount(t) {
 
 function deleteLastItems(n) {
   n = Math.max(0, n | 0);
-  const live = items.filter(i => !i.deleted);
   let cut;
   if (n === 1) { const t = getLastAdded(); cut = t ? [t] : []; }
-  else cut = live.slice(0, n);
+  else cut = newestLive().slice(0, n);
   cut.forEach(it => { it.deleted = true; it.deletedAt = Date.now(); });
   refreshLastAdded();
   if (cut.length) { save(); render(); }
@@ -4433,9 +4521,9 @@ function findItemByExactText(q) {
 }
 
 function setItemDue(item, days) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  item.due = d.toISOString();
+  // v45: same noon-of-the-day as every other due date, and the label follows ("due tomorrow", not the old "Monday").
+  item.due = atNoon(addDays(new Date(bdNow()), days)).toISOString();
+  item.dueText = days === 1 ? 'tomorrow' : 'in ' + days + ' days';
 }
 
 
@@ -4523,7 +4611,7 @@ function parseAddToDest(raw, opts) {
       const p = pagePrefix(d);
       if (!p) return null;
       const rest = p.rest.replace(/^[\s.,;]+/, '');
-      if (/^[\s]*[,.;]/.test(p.rest) || /^(?:and|plus)\s/i.test(rest) || isList(p.name) || /^(?:(?:the|my|our)\s+)?grocer/i.test(p.name) || dueOnly(rest) || newTodo(rest)) return p;
+      if (/^[\s]*[,.;]/.test(p.rest) || /^(?:and|plus)\s/i.test(rest) || REMARK_START_RE.test(rest) || isList(p.name) || /^(?:(?:the|my|our)\s+)?grocer/i.test(p.name) || dueOnly(rest) || newTodo(rest)) return p;
       return null;
     };
     const pick = cuts.find(c => c.text && destMatches(c.dest).length)                  // a page that exists
@@ -4531,18 +4619,24 @@ function parseAddToDest(raw, opts) {
       || cuts.find(c => c.text && isList(c.dest) && (/\slist$/i.test(c.dest) || (c.word !== 'in' && c.word !== 'into'))) // "on the grocery list", "in the mechanics list" (v44)
       || cuts.find(c => c.text && c.word === 'to' && !newTodo(c.dest) && wordCount(c.dest.replace(/^(?:(?:the|my|our)\s+)+/i, '')) <= 3); // a new page
     if (pick) {
-      let dest = pick.dest, text = pick.text, more = '', after = '';
+      let dest = pick.dest, text = pick.text.replace(/[\s,;]+$/, ''), more = '', after = '', note = '';
       const p = prefix(dest);
       if (p) {
         dest = p.name;
         more = p.rest.replace(/^[\s.,;]+/, '').replace(/^(?:and|plus|also)\s+/i, '').trim();
         if (dueOnly(more)) { text += ' ' + more; more = ''; }
         else if (newTodo(more)) { after = more; more = ''; }
+        // v45: "…to Admin, she'll know if anybody uses it" / "…to Ideas, that's not urgent" is a note on the item.
+        else if (REMARK_START_RE.test(more) || wordCount(more) > 6) { note = more; more = ''; }
       }
       // "milk, eggs, and bread" -> three items ("salt and pepper" with no comma stays one).
-      const split = s => s.split(/\s*,\s+(?:and\s+)?|\s*,\s*and\s+/).map(v => v.trim()).filter(Boolean);
+      // v45: only short plain pieces split; "the Oak Street roof, 28 squares" or "Monday, Wednesday and Friday" stay whole.
+      const split = s => {
+        const bits = /,/.test(s) ? s.split(/\s*,\s*(?:and\s+)?|\s*,?\s+and\s+/).map(v => v.trim()).filter(Boolean) : [s];
+        return bits.length > 1 && bits.every((v, k) => plainListPiece(v, k)) ? bits : [s];
+      };
       const list = split(text).concat(more ? split(more) : []).map(v => (/^(?:a|an)\s+(?!(?:lot|few|couple|bunch|dozen|little)\b)\S+/i.test(v) ? v.replace(/^(?:a|an)\s+/i, '') : v)); // v44
-      return { text: list[0], dest, explicit: true, list, after };
+      return { text: list[0], dest, explicit: true, list, after, note };
     }
   }
   if (opts.allowBareTo) {
@@ -4634,10 +4728,35 @@ function applyCommand(cleanedRaw) {
   if (!t) return true;
 
   let m;
+  // v45: page names keep the capitals as said ("Work", not "work"); all-lowercase speech gets Title Case.
+  const said = String(cleanedRaw || '').replace(/[\s.,!?…]+$/g, '').trim();
+  const asSaid = low => {
+    low = String(low || '').trim();
+    const k = said.toLowerCase().lastIndexOf(low);
+    let n = k >= 0 ? said.slice(k, k + low.length) : low;
+    if (n === n.toLowerCase()) n = n.replace(/\b([a-z])([a-z']*)/g, (w, a, b, i) => (i && /^(?:of|and|the|for|to|on|in|at)$/.test(w) ? w : a.toUpperCase() + b));
+    return n;
+  };
+
+  // v45: "…, put that in Work" / "move it to Admin": the to-do just said goes to that page.
+  m = t.match(/^(?:(?:and|so|oh|then)\s+)?(?:put|move|file|stick)\s+(?:that|it|this)(?:\s+one)?\s+(?:in|on|to|into|under)\s+(?:(?:the|my|our)\s+)?(.+?)(?:\s+(?:page|list))?$/);
+  if (m && destMatches(m[1]).length) { // only a page you already have ("put this in the mail" stays a to-do)
+    const target = (inVoice() && dumpPrev()) || getLastAdded();
+    const cat = pickRecentDest(destMatches(m[1]));
+    if (cat && target) {
+      target.category = cat.name;
+      target.color = cat.color;
+      save(); render();
+      setStatus('Moved to ' + cat.name);
+    } else {
+      setStatus(target ? 'No category name' : 'No item to move');
+    }
+    return true;
+  }
 
   m = t.match(/^scratch that(?:,)?\s+move it to\s+(.+)$/) || stripVoiceWrap(t).match(/^scratch that(?:,)?\s+move it to\s+(.+)$/);
   if (m) {
-    const cat = ensureCategory(m[1]);
+    const cat = pickRecentDest(destMatches(m[1])) || ensureCategory(asSaid(m[1]));
     const target = getLastAdded();
     if (cat && target) {
       target.category = cat.name;
@@ -4686,9 +4805,10 @@ function applyCommand(cleanedRaw) {
   if (m) {
     const colName = m[2];
     const col = VOICE_COLORS[colName];
-    const c = ensureCategory(m[1], col);
+    const c = ensureCategory(asSaid(m[1]), col);
     if (c) {
-      currentCat = c.name;
+      // v45: by voice, making a page does not switch to it (only "category X" does), so the next to-dos are not filed there by accident.
+      if (!inVoice()) currentCat = c.name;
       save(); render();
       setStatus(c.name + ' → ' + colName);
     }
@@ -4698,20 +4818,21 @@ function applyCommand(cleanedRaw) {
   // "subcategory estimates" (inside the current category) or "subcategory estimates under acculynx"
   m = t.match(/^sub[\s-]?category\s+(.+?)(?:\s+under\s+(.+))?$/) || stripVoiceWrap(t).match(/^sub[\s-]?category\s+(.+?)(?:\s+under\s+(.+))?$/);
   if (m) {
-    let parent = m[2] ? (findCatCI(m[2]) || ensureCategory(m[2])) : (currentCat ? findCat(currentCat) : null);
+    let parent = m[2] ? (findCatCI(m[2]) || ensureCategory(asSaid(m[2]))) : (currentCat ? findCat(currentCat) : null);
     if (!parent) { setStatus('Pick a category first, then say “subcategory …”'); return true; }
-    const r = placeCategory(m[1], parent.name);
+    const r = placeCategory(asSaid(m[1]), parent.name);
     if (r.error) { setStatus(r.error); return true; }
     if (collapsed[parent.name]) collapsed[parent.name] = false;
-    currentCat = r.cat.name;
+    if (!inVoice()) currentCat = r.cat.name; // v45: by voice the open page stays where it was
     save(); render();
+
     setStatus('Subcategory ' + catPath(r.cat.name));
     return true;
   }
 
   m = t.match(/^category\s+(.+)$/) || stripVoiceWrap(t).match(/^category\s+(.+)$/);
   if (m) {
-    const c = ensureCategory(m[1]);
+    const c = ensureCategory(asSaid(m[1]));
     if (c) {
       currentCat = c.name;
       save(); render();
@@ -4722,7 +4843,7 @@ function applyCommand(cleanedRaw) {
 
   m = t.match(/^move\s+(.+?)\s+to\s+(.+)$/) || stripVoiceWrap(t).match(/^move\s+(.+?)\s+to\s+(.+)$/);
   if (m) {
-    const cat = pickRecentDest(destMatches(m[2])) || ensureCategory(m[2]);
+    const cat = pickRecentDest(destMatches(m[2])) || ensureCategory(asSaid(m[2]));
     const target = findItemByText(m[1]);
     if (cat && target) {
       target.category = cat.name;
@@ -4804,7 +4925,308 @@ function applyCommand(cleanedRaw) {
   return false;
 }
 
+// ===== v45: talk like a person (Dec 10 2026) =====
+// A "dump" is everything said with less than 10 minutes between to-dos. Inside one dump:
+// chit-chat is skipped (and offered back), remarks become notes, the same to-do said twice is one item,
+// lists split, "Miller job, schedule…" stays one item, and the list reads in the order it was said.
+let voiceDepth = 0, voiceMade = [], voiceSomeday = false, dumpSkipped = [];
+let dumpId = 0, dumpLastAt = 0, dumpTailId = null, dumpLastItemId = null, itemSeqCounter = 0;
+const DUMP_GAP_MS = 10 * 60 * 1000;
+function inVoice() { return voiceDepth > 0; }
+function nextItemSeq() {
+  if (!itemSeqCounter) items.forEach(i => { if (i.seq > itemSeqCounter) itemSeqCounter = i.seq; });
+  itemSeqCounter = Math.max(itemSeqCounter + 1, Date.now());
+  return itemSeqCounter;
+}
+function dumpFresh() { return !!dumpLastAt && bdNow() - dumpLastAt <= DUMP_GAP_MS && bdNow() >= dumpLastAt; }
+function dumpTouch() {
+  if (!dumpFresh()) { dumpId = nextItemSeq(); dumpTailId = null; dumpLastItemId = null; }
+  dumpLastAt = bdNow();
+  return dumpId;
+}
+function dumpTailIndex() { return dumpFresh() && dumpTailId != null ? items.findIndex(i => i.id === dumpTailId) : -1; }
+function dumpPrev() {
+  if (!dumpFresh() || dumpLastItemId == null) return null;
+  return items.find(i => i.id === dumpLastItemId && !i.deleted) || null;
+}
+function dumpItems() { return dumpFresh() ? items.filter(i => !i.deleted && i.dump === dumpId) : []; }
+function dumpTwin(text) {
+  const n = normalizeName(text);
+  return n ? (dumpItems().find(i => normalizeName(i.text) === n) || null) : null;
+}
+
+// Notes: the words that go with a to-do ("bring the photos to that call") sit under it instead of becoming new to-dos.
+function addNote(it, text) {
+  text = String(text || '').trim().replace(/^[\s,;:.–-]+/, '').replace(/[\s.,!?…]+$/g, '').trim();
+  if (!it || !text) return;
+  text = text.charAt(0).toUpperCase() + text.slice(1);
+  if (it.note && it.note.toLowerCase().includes(text.toLowerCase())) return;
+  it.note = it.note ? it.note + ' · ' + text : text;
+  const who = findPeople(text).filter(n => !(it.people || []).includes(n));
+  if (who.length) it.people = (it.people || []).concat(who);
+}
+
+// People: only clear patterns ("with Nate", "ask Sarah", "Sarah needs to…"), never any capital word.
+const NAME_STOP_RE = /^(?:I|The|A|An|Mom|Dad|Me|Us|Him|Her|Them|You|It|God|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|Christmas|Easter|Thanksgiving|Home|Work|Admin|Errands|Family|Health|Ideas|Groceries)$/;
+function findPeople(s) {
+  s = String(s || '');
+  const out = [];
+  const add = n => { if (n && /^[A-Z][a-z]+$/.test(n) && !NAME_STOP_RE.test(n) && !out.includes(n)) out.push(n); };
+  const re = /\b(?:with|ask|tell|text|e-?mail|remind|ping|message)\s+([A-Za-z]+)\b/gi;
+  let m;
+  while ((m = re.exec(s))) add(m[1]);
+  const lead = s.match(/^([A-Z][a-z]+)\s+(?:needs\s+to|wants\s+to|should|is supposed to)\b/);
+  if (lead && !PAGE_GUESS.some(g => g.words.test(lead[1]))) add(lead[1]); // "Payroll needs to run" is not a person
+  return out;
+}
+
+// Chit-chat: whole thoughts that match a fixed list, and never one that starts like a to-do.
+const LEAD_TALK_RE = /^(?:(?:okay|ok|all right|alright|so|um|uh|well|hang on|hold on|oh wait|wait|anyway|what else|oh|and|actually|right|yeah)\s*[,.]?\s+)+/i;
+function stripLeadTalk(s) { return String(s || '').trim().replace(/^[\s,.;:!?…]+/, '').replace(/[\s.,!?…]+$/g, '').replace(LEAD_TALK_RE, '').trim(); }
+const TODO_START_RE = new RegExp('^(?:(?:please|just|also|then|and|so)\\s+)?(?:' + TODO_VERB_SRC + '|' + INTENT_SRC + '|start|hire|update|finish|make|plan|figure\\s+out|work\\s+on|try|see\\s+if|find)\\b', 'i');
+function startsTodo(s) { return TODO_START_RE.test(stripLeadTalk(s)); }
+const SELF_TEST_RE = /^i\s+(?:want|wanna)\s+to\s+(?:see|test|try)\s+(?:if|whether)\s+(?:this|it|that|the app|brain dump|deleting|the mic|voice|talking)\b.*\b(?:works?|working)$/i;
+const CHAT_RES = [
+  /\b(?:let'?s|let me)\s+(?:just\s+)?(?:dump|get)\s+(?:it|this|all this|everything)(?:\s+out)?\b/i,
+  /\b(?:too much|so much|a lot|way too much)\s+(?:in|on)\s+my\s+(?:head|mind|plate)\b/i,
+  /^(?:i think\s+)?(?:that'?s|that is)\s+(?:it|everything|all)(?:\s+for\s+(?:now|today|tonight))?(?:\s*,?\s*(?:i'?m|i am)\s+(?:going|gonna go|heading|off)\s+to\s+bed)?$/i,
+  /^(?:i'?m\s+|i am\s+)?(?:going|gonna go|heading|off)\s+to\s+bed$/i,
+  /^(?:what else|hang on|hold on|let me think|where was i|okay|ok|all right|alright|anyway)\??$/i,
+  /^(?:first\s+)?let me\s+(?:set up|make|think|see|figure)\b/i,
+  /^(?:man|geez|jeez|wow|ugh|god|boy)\b/i, /\b(?:this|the)\s+(?:week|day|month|year)\s+has\s+been\b/i, /\bi swear\b/i,
+  /^(?:the\s+)?(?:big|main|first|next|last)\s+one$/i,
+  /^(?:it'?s|it is)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+(?:night|morning|afternoon|evening)$/i,
+  /\balready\s+(?:paid|did|done|sent|called|handled|ordered|booked|took care of|finished)\b/i,
+  /\b(?:so\s+)?(?:that'?s|that is|it'?s|it is)\s+(?:done|taken care of|handled)$/i,
+];
+function isChat(s) {
+  const raw = String(s || '').trim().replace(/[\s.,!?…]+$/g, '');
+  if (!raw) return false;
+  const s0 = stripLeadTalk(raw);
+  if (!s0) return true; // only "okay", "what else", "hang on"…
+  if (SELF_TEST_RE.test(s0)) return true;
+  // Whole-thought phrases ("I think that's everything, I'm going to bed") win even though "I'm going to" looks like a to-do.
+  if (CHAT_RES.some(re => re.source.charAt(0) === '^' && re.source.slice(-1) === '$' && re.test(s0))) return true;
+  if (startsTodo(s0) || new RegExp(INTENT_SRC, 'i').test(s0)) return false;
+  return CHAT_RES.some(re => re.test(s0));
+}
+function skipSaid(s) { const t = stripLeadTalk(s); if (t) dumpSkipped.push(t); }
+
+// "Actually no, don't cancel it" takes back the to-do just said, when it starts with that word.
+const RETRACT_RE = /^(?:no|nope)?\s*,?\s*(?:don'?t|do not)\s+([a-z]+)\s+(?:it|that|this|them)(?:\s+(?:one|after all|anymore))?$/i;
+function retractPrev(verb, said) {
+  const prev = dumpPrev();
+  if (prev && normalizeName(prev.text).split(' ')[0] === verb.toLowerCase()) {
+    prev.deleted = true; prev.deletedAt = Date.now();
+    dumpLastItemId = null; refreshLastAdded(); save(); render();
+    showVoiceToast('Removed ' + shortQuote(prev.text), () => { prev.deleted = false; delete prev.deletedAt; save(); render(); });
+  } else skipSaid(said);
+}
+
+// "bring the photos to that call", "I really need that one to stick": about the to-do just said.
+const BACKREF_RE = /\b(?:that|this|the same)\s+(call|meeting|appointment|one|visit|trip)\b/i;
+function backrefFits(prev, s) {
+  const m = String(s).match(BACKREF_RE);
+  if (!m || !prev) return false;
+  const w = m[1].toLowerCase();
+  if (w === 'call') return /\bcall/i.test(prev.text);
+  if (w === 'meeting' || w === 'appointment') return /\b(?:meet|meeting|appointment)/i.test(prev.text);
+  return true;
+}
+// "Oh wait, the Oak Street estimate, they called and want it sooner": a remark about one to-do from this dump.
+const REMARK_STOP = new Set('they them their there then than that this with want wants wanted called call calls about from have need needs just really also some will would what when because still think know going gonna said says again sooner later today tonight tomorrow week month year first next last soon want into onto your ours mine maybe been were being does doing done make made back'.split(' '));
+function remarkWords(s) { return new Set(normalizeName(s).replace(/['’]s\b/g, '').split(' ').filter(w => w.length >= 4 && !REMARK_STOP.has(w))); }
+function remarkTarget(s) {
+  // Must read like a remark ("they called…", "it's due…"), not just share words ("Smith Roofing invoice" stays a to-do).
+  if (!/\b(?:they|they're|he|he's|she|she's|it|it's|we|i|i'm|that's)\b/i.test(s)) return null;
+  const mine = remarkWords(s);
+  if (mine.size < 2) return null;
+  let best = null, bestN = 1, tie = false;
+  dumpItems().forEach(it => {
+    let n = 0; remarkWords(it.text).forEach(w => { if (mine.has(w)) n++; });
+    if (n > bestN) { best = it; bestN = n; tie = false; } else if (n === bestN && n >= 2) tie = true;
+  });
+  return best && !tie ? best : null;
+}
+const REMARK_START_RE = /^(?:i|i'?m|i'?ll|i'?ve|i'?d|she|she'?ll|she'?s|he|he'?ll|he'?s|they|they'?ll|they'?re|that|that'?s|it|it'?s|maybe|just|because|since|which|we|we'?ll|you|not)\b/i;
+// "Miller job, I need to schedule…" -> "Miller job: schedule…"
+const LABEL_RE = /^(?:the\s+)?[\w'’-]+(?:\s+[\w'’-]+){0,2}\s+(?:job|project|house|account|property|remodel|roof|site)$/i;
+// "Someday idea, start a referral program" / "hire a crew lead, maybe next year"
+const SOMEDAY_LEAD_RE = /^(?:(?:(?:a\s+)?someday(?:\s+idea)?|(?:just\s+)?(?:an?\s+)?idea|maybe\s+(?:someday|down the road|one day)|down the road|one day|eventually|no rush)\s*[,:]\s*|(?:someday idea|maybe down the road|maybe someday|down the road)\s+)(?=\S)/i;
+const SOMEDAY_TAIL_RE = /\s*,\s*(?:(?:(?:that'?s|it'?s)\s+)?not urgent|(?:just\s+)?someday|maybe\s+(?:next year|someday|later|down the road)\b|no rush|down the road|next year|eventually)/i;
+function peelSomeday(t) {
+  let text = String(t || ''), someday = false, note = '';
+  const a = text.match(SOMEDAY_LEAD_RE);
+  if (a) { text = text.slice(a[0].length); someday = true; }
+  const b = text.match(SOMEDAY_TAIL_RE);
+  if (b && b.index > 0) { note = text.slice(b.index); text = text.slice(0, b.index); someday = true; }
+  return { text: toActionText(text) || String(t || ''), someday, note };
+}
+
+// Lists: "pick up milk, dog food and paper towels" -> three items. Only short plain pieces; voice only.
+const DAY_OR_MONTH_RE = new RegExp('\\b(?:' + DUE_WEEKDAYS.join('|') + '|' + DUE_MONTH_SRC + ')\\b', 'i');
+function plainListPiece(v, k) {
+  v = String(v || '').trim();
+  if (!v || wordCount(v) > 3 || DAY_OR_MONTH_RE.test(v)) return false;
+  if (k > 0 && /^[A-Z]/.test(v)) return false;             // "Tom, Dick and Harry" are names
+  return !new RegExp('^(?:' + TODO_VERB_SRC + ')\\b', 'i').test(v);
+}
+function splitVoiceList(t) {
+  const d = parseDuePhrase(t, new Date(bdNow()));
+  const body = (d.due ? d.text : t).trim();
+  const m = body.match(/^((?:pick\s+up|buy|get|grab|order)\s+)?([\s\S]+)$/i);
+  if (!m) return null;
+  const verb = m[1] || '', rest = m[2];
+  if (!/,/.test(rest)) return null;
+  const bits = rest.split(/\s*,\s*(?:and\s+)?|\s*,?\s+and\s+/).map(v => v.trim()).filter(Boolean);
+  if (!(bits.length >= 3 || (verb && bits.length >= 2)) || !bits.every(plainListPiece)) return null;
+  // No shopping verb: only a list of things ("milk, eggs, bread"), not "wash windows, gutters and siding".
+  if (!verb && wordCount(bits[0]) > 1 && !PAGE_GUESS[1].words.test(bits[0])) return null;
+  return bits.map(v => toActionText(v) + (d.due && d.phrase ? ' ' + d.phrase : ''));
+}
+
+// Pages: a page you already have that fits, by plain word lists. Never makes a page.
+const PAGE_GUESS = [
+  { page: /^(?:ideas?|someday|later|someday maybe)$/i, words: /\b(?:idea|someday|referral program|brainstorm)\b/i, someday: true },
+  { page: /^(?:grocer(?:y|ies)(?: list)?|shopping(?: list)?)$/i, words: /\b(?:milk|eggs|bread|butter|cheese|coffee|dog food|cat food|paper towels|toilet paper|groceries|produce|bananas|cereal)\b/i },
+  { page: /^(?:health|fitness|gym|exercise|wellness)$/i, words: /\b(?:gym|work ?out|exercise|doctor|dentist|meds|medicine|prescription|physical|diet|yoga)\b/i },
+  { page: /^(?:family|personal|home|kids)$/i, words: /\b(?:mom|dad|mother|father|wife|husband|kids?|son|daughter|grandma|grandpa|birthday|anniversary|christmas gift|gift|school)\b/i },
+  { page: /^(?:admin|office|paperwork|bills|finance|money|bookkeeping)$/i, words: /\b(?:payroll|accountant|tax(?:es)?|bookkeep\w*|insurance|bank|bills?|adobe|subscription|license|quickbooks|paperwork)\b/i },
+  { page: /^(?:errands?|to ?do|shopping|stuff to get)$/i, words: /\b(?:pick up|drop off|milk|eggs|bread|dog food|paper towels|groceries|gloves|hardware store|home depot|menards|lowes|post office|oil change|car wash|warranty|truck|shop)\b/i },
+  { page: /^(?:work|jobs?|business|crew|projects?)$/i, words: /\b(?:estimate|bid|quote|shingles|roof\w*|siding|gutters?|job|crew|customer|client|measure|tear-?off|permit|supplier|materials|squares|website|invoice\w*)\b/i },
+];
+function guessPage(text, someday) {
+  const cats = categories.filter(c => !isUnsortedName(c.name));
+  for (const g of PAGE_GUESS) {
+    if (!(g.words.test(text) || (someday && g.someday))) continue;
+    const c = cats.find(x => g.page.test(x.name));
+    if (c) return c.name;
+  }
+  return '';
+}
+
+// Repeats: "every Tuesday", "Mondays", "Monday, Wednesday and Friday every week", "every day".
+const REP_DAY_SRC = '(?:mon|tues|wednes|thurs|fri|satur|sun)days?';
+function parseRepeat(text) {
+  const s = String(text || '').trim().replace(/[\s.!?,;]+$/, '');
+  let m = s.match(/^(.*?\S)[\s,]+(?:(?:every|each)\s+(?:single\s+)?day|daily)$/i);
+  if (m) return { text: m[1].trim(), days: [0, 1, 2, 3, 4, 5, 6] };
+  // days with commas, "and", "&" or just spaces between them ("monday wednesday and friday")
+  const list = REP_DAY_SRC + '(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*|\\s+)' + REP_DAY_SRC + ')*';
+  m = s.match(new RegExp('^(.*?\\S)[\\s,]+(?:(every|each|on)\\s+)?(' + list + ')(\\s+(?:every|each)\\s+week)?$', 'i'));
+  if (!m) return null;
+  const word = (m[2] || '').toLowerCase();
+  // "every"/"each", "… every week", or "on Mondays" (plural). A bare "Fridays" is not enough ("TGI Fridays").
+  if (!(word === 'every' || word === 'each' || m[4] || (word === 'on' && /days\b/i.test(m[3])))) return null;
+  const short = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  const days = [...new Set((m[3].match(new RegExp(REP_DAY_SRC, 'gi')) || []).map(d => short.indexOf(d.slice(0, 3).toLowerCase())))].filter(n => n >= 0).sort();
+  if (!days.length) return null;
+  return { text: m[1].trim().replace(/\s+on$/i, ''), days };
+}
+function nextRepeatDay(days, from, inclusive) {
+  const d0 = startOfDay(from);
+  for (let k = inclusive ? 0 : 1; k <= 7; k++) { const d = addDays(d0, k); if (days.includes(d.getDay())) return atNoon(d); }
+  return atNoon(addDays(d0, 7));
+}
+function repeatLabel(days) {
+  if (days.length === 7) return 'every day';
+  return days.map(n => DUE_SHORT[n]).join(' · ');
+}
+
+// "28 squares, no wait, make that 30 squares" -> "30 squares"
+function fixSpokenCorrections(s) {
+  return String(s || '').replace(/\b(\d+(?:\.\d+)?)(\s+[a-z]+)?\s*,?\s*(?:no\s*,?\s*wait|no\s*,?\s*sorry|sorry|wait|actually|i mean|or rather)\s*,?\s*(?:make\s+(?:that|it)\s+|it'?s\s+)?(\d+(?:\.\d+)?)\b(\s+[a-z]+)?/gi,
+    (all, n1, u1, n2, u2) => n2 + (u2 || u1 || ''));
+}
+
+const COMMANDISH_RE = /^(?:make category|category|sub[\s-]?category|move|correction|scratch|delete|give|set a deadline|put|add|never ?mind)\b/i;
+function fileSpokenSentence(sentence, out) {
+  let whole = String(sentence || '').trim();
+  if (!whole) return;
+  // No commas from the phone: "the big one add payroll hours to admin" -> "the big one, add payroll hours to admin"
+  // (only when what follows is an "add … to <a page you have>").
+  const lead = whole.match(/^(.{1,60}?\S)\s+((?:add|put)\s+\S.*)$/i);
+  if (lead && !/[,.;:]$/.test(lead[1]) && !startsTodo(lead[1]) && !COMMANDISH_RE.test(stripLeadTalk(lead[1]))) {
+    const p = parseAddToDest(lead[2]);
+    if (p && p.dest && destMatches(p.dest).length) whole = lead[1] + ', ' + lead[2];
+  }
+  if (isChat(whole)) { skipSaid(whole); return; }
+  const s0 = stripLeadTalk(whole);
+  const prev = dumpPrev();
+  if (prev && BACKREF_RE.test(whole) && !startsTodo(s0) && !COMMANDISH_RE.test(s0) && backrefFits(prev, whole)) { addNote(prev, s0); save(); render(); return; }
+  const parts = splitThoughts(whole);
+  for (let k = 0; k < parts.length - 1; k++) {
+    if (LABEL_RE.test(parts[k]) && !startsTodo(parts[k])) {
+      const nx = parts[k + 1];
+      parts[k + 1] = toActionText(parts[k]) + ': ' + nx.charAt(0).toLowerCase() + nx.slice(1);
+      parts.splice(k, 1); k--;
+    }
+  }
+  const ctx = { fact: null };
+  parts.forEach((t, k) => fileSpokenPart(t, ctx, out, k < parts.length - 1));
+  if (ctx.fact) { const f = ctx.fact.text; ctx.fact = null; fileSpokenPart(f, ctx, out, false, true); }
+}
+function fileSpokenPart(t, ctx, out, hasNext, plain) {
+  t = String(t || '').trim().replace(/[\s,]+but(?:\s+first)?$/i, '').trim()
+    .replace(new RegExp('^(?:what else|hang on|hold on|oh wait|wait|anyway)[\\s,]+(?=(?:' + TODO_VERB_SRC + ')\\b)', 'i'), '');
+  if (!t) return;
+  if (!plain) {
+    if (isChat(t)) { skipSaid(t); return; }
+    const rx = stripLeadTalk(t).match(RETRACT_RE);
+    if (rx) { retractPrev(rx[1], t); return; }
+    const prev = dumpPrev();
+    if (prev && BACKREF_RE.test(t) && !COMMANDISH_RE.test(stripLeadTalk(t)) && backrefFits(prev, t)) { addNote(prev, stripLeadTalk(t)); save(); render(); return; }
+    if (!startsTodo(t) && !COMMANDISH_RE.test(stripLeadTalk(t))) {
+      const hit = remarkTarget(t);
+      if (hit) { addNote(hit, stripLeadTalk(t)); dumpLastItemId = hit.id; save(); render(); return; }
+      // "Mom's birthday is December 22nd, so add get Mom a card…": the date goes with the next to-do.
+      if (hasNext && /\b(?:is|are|was)\b/i.test(t)) {
+        const d = parseDuePhrase(t, new Date(bdNow()));
+        if (d.due) { ctx.fact = { due: d.due, text: t }; return; }
+      }
+    }
+  }
+  const sd = peelSomeday(t);
+  let text = sd.text, note = sd.note;
+  if (!note && !COMMANDISH_RE.test(text)) { // "Get Jake a gift, I don't know what he wants so ask Jake"
+    const rm = text.match(/^(.+?)\s*,\s*(.+)$/);
+    if (rm && startsTodo(rm[1]) && REMARK_START_RE.test(rm[2])) { text = rm[1]; note = rm[2]; }
+  }
+  const before = voiceMade.length;
+  voiceSomeday = sd.someday;
+  try {
+    if (applyCommand(text)) out.command = true;
+    else (splitVoiceList(text) || [text]).forEach(x => out.made.push(captureOpen ? handleCaptureText(x) : addItem(x)));
+  } finally { voiceSomeday = false; }
+  const made = voiceMade.slice(before).filter(Boolean);
+  if (made.length) {
+    if (note) addNote(made[0], note);
+    if (ctx.fact) {
+      made.forEach(it => { if (!it.due) it.due = ctx.fact.due.toISOString(); });
+      addNote(made[0], ctx.fact.text);
+      ctx.fact = null;
+    }
+    save(); render();
+  }
+}
+
 function handleVoice(raw) {
+  const top = voiceDepth === 0;
+  if (top) { voiceMade = []; dumpSkipped = []; }
+  voiceDepth++;
+  try { handleVoiceInner(fixSpokenCorrections(raw)); }
+  finally {
+    voiceDepth--;
+    if (top && dumpSkipped.length) {
+      const said = dumpSkipped.slice();
+      dumpSkipped = [];
+      showVoiceToast.label = 'Add it';
+      showVoiceToast('Skipped ' + said.map(shortQuote).join(', '), () => { said.forEach(s => addItem(toActionText(s), { keepInput: true })); setStatus('Added back'); }, 8000);
+    }
+  }
+}
+
+function handleVoiceInner(raw) {
   const cleaned = cleanTranscript(raw);
   if (!cleaned.t) { setStatus(userWantsListening ? 'Listening…' : ''); return; }
 
@@ -4825,6 +5247,14 @@ function handleVoice(raw) {
       // "scratch that buy eggs" → remove the last item, then capture the rest
       deleteLastItems(1);
       handleVoice(sc.after);
+      return;
+    }
+    // v45: "never mind, I already paid that one, delete that" takes back the to-do said before, not just these words.
+    const saidNeverMind = /\bnever ?mind\b/i.test(sc.dropped || '') || sc.keep.some(k => /^never ?mind$/i.test(stripLeadTalk(k)));
+    if (inVoice() && sc.dropped && saidNeverMind && dumpPrev()) {
+      deleteLastItems(1);
+      sc.keep.filter(k => !/^never ?mind$/i.test(stripLeadTalk(k)) && !isChat(k)).forEach(k => handleVoice(k));
+      if (sc.after) handleVoice(sc.after);
       return;
     }
     sc.keep.forEach(k => handleVoice(k));
