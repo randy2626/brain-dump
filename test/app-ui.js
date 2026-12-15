@@ -1,4 +1,4 @@
-// Brain Dump TEST v46 (Dec 10 2026)
+// Brain Dump TEST v47 (Dec 15 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -1526,23 +1526,6 @@ render();
     }
   }
 
-  function sampleLine(style, cuss) {
-    try {
-      if (typeof friendPool === "function") {
-        var pool = friendPool("sample", style, !!cuss);
-        return pool && pool[0] ? pool[0] : "";
-      }
-    } catch (e) {}
-    return "";
-  }
-  function nudgeExample(level) {
-    if (level === "off") return "The list just sits there. No check-ins, no reminders.";
-    if (level === "light") return "“Book a dentist checkup” is due. No big deal, just saying.";
-    if (level === "check") return "3 things in the dump. Pick one, let’s go.";
-    if (level === "stay") return "You told me to stay on you, so: today.";
-    return "";
-  }
-
   function wireExtraSwitches(root) {
     if (!root) return;
     root.querySelectorAll("input[data-extra]").forEach(function (inp) {
@@ -1632,12 +1615,12 @@ render();
         '<div class="nb-field"><label for="nbVoicePause">Voice pause</label>' +
         '<select id="nbVoicePause">' +
         '<option value="0">Off — save as soon as a thought is recognized</option>' +
-        '<option value="1000">1 second</option>' +
-        '<option value="1500">1.5 seconds (a comfortable default)</option>' +
         '<option value="2000">2 seconds</option>' +
-        '<option value="2500">2.5 seconds</option>' +
+        '<option value="2500">2.5 seconds (a comfortable default)</option>' +
+        '<option value="3000">3 seconds</option>' +
+        '<option value="4000">4 seconds</option>' +
         "</select></div>" +
-        '<p class="nb-quiet">Example: if you say “call the accountant and—” and pause, 1.5 seconds usually waits for the rest instead of saving a half-thought.</p>' +
+        '<p class="nb-quiet">Example: if you say “call the accountant and—” and pause, 2.5 seconds waits for the rest instead of saving a half-thought.</p>' +
         "</section>";
       moreHtml += '<section class="nb-sec"><h2>Feedback</h2>' +
         '<p class="nb-sec-lead">See something off, or have an idea? Send a short note.</p>' +
@@ -1660,7 +1643,7 @@ render();
       var pause = $("nbVoicePause");
       var src = $("voicePause");
       if (pause) {
-        if (src) pause.value = src.value || "1500";
+        if (src) pause.value = src.value || "2500";
         pause.onchange = function () {
           if (src) {
             src.value = pause.value;

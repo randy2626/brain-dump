@@ -1803,12 +1803,7 @@ html.nb-notebook[data-theme="warm"] body {
   }
 }
 
-/* Top Pages / Back / page-name row is gone. Contents lives on the right-edge tabs.
-   “Your why” stays in its original spot under the subtitle, Front page only. */
-html.nb-notebook .nb-topbar,
-html.nb-notebook .nb-contents-btn,
-html.nb-notebook .nb-back,
-html.nb-notebook .nb-page-label { display: none !important; }
+/* “Your why” stays in its original spot under the subtitle, Front page only. */
 html.nb-notebook[data-nb-page="front"] #whyLine {
   text-align: left;
   margin: 0 0 10px !important;
@@ -1824,49 +1819,6 @@ html.nb-notebook[data-nb-page="front"] #whyEdit {
   text-align: left;
   box-sizing: border-box;
   padding-left: 0;
-}
-.nb-contents-btn,
-.nb-back {
-  font-family: Caveat, Caveat, "Patrick Hand", "Segoe Print", cursive;
-  font-weight: 400;
-  font-size: 1.05rem;
-  letter-spacing: 0.01em;
-  background: transparent;
-  color: #7a4a28;
-  border: 1px solid rgba(181, 82, 42, 0.28);
-  border-radius: 999px;
-  padding: 4px 12px;
-  min-height: 36px;
-  box-shadow: none;
-  line-height: 1;
-}
-.nb-contents-btn:hover,
-.nb-back:hover,
-.nb-contents-btn:focus,
-.nb-back:focus {
-  filter: none;
-  background: rgba(224, 176, 137, 0.28);
-  color: #5a3018;
-}
-.nb-back[hidden],
-.nb-contents-btn[hidden] { display: none !important; }
-.nb-page-label {
-  font-family: Caveat, "Patrick Hand", "Segoe Print", cursive;
-  font-size: 1.2rem;
-  color: #7a4a28;
-  text-align: center;
-  flex: 1 1 auto;
-  min-height: 1.2em;
-  pointer-events: none;
-}
-.nb-page-label .nb-pip {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  margin-right: 6px;
-  vertical-align: middle;
-  box-shadow: 0 0 0 1px rgba(90, 60, 20, 0.15);
 }
 html.nb-notebook:not([data-nb-page="front"]) #whyLine { display: none !important; }
 
@@ -2298,46 +2250,8 @@ html[data-theme="warm"] .nb-version { display: block; margin: 22px 0 8px; text-a
 .nb-switch input:checked + span::after { transform: translateX(20px); }
 .nb-switch input:focus-visible + span { outline: 2px solid rgba(181, 82, 42, 0.45); outline-offset: 2px; }
 
-.nb-subpanel {
-  margin: 0 0 8px;
-  padding: 8px 10px 10px;
-  background: rgba(255, 250, 241, 0.7);
-  border: 1px dashed #e0d0b4;
-  border-radius: 8px;
-}
-.nb-subpanel[hidden] { display: none !important; }
-.nb-choice {
-  display: block;
-  padding: 8px 4px 8px;
-  border-bottom: 1px solid rgba(140, 100, 55, 0.10);
-  cursor: pointer;
-}
-.nb-choice:last-child { border-bottom: 0; }
-.nb-choice input { margin-right: 8px; vertical-align: middle; }
-.nb-choice-name {
-  font-family: "Source Serif 4", serif;
-  font-weight: 600;
-  font-size: 1rem;
-  color: #3a2718;
-}
-.nb-choice-desc {
-  display: block;
-  font-size: 0.86rem;
-  color: #8a7058;
-  margin: 2px 0 0 22px;
-  line-height: 1.35;
-}
-.nb-choice-ex {
-  display: block;
-  font-family: Caveat, "Patrick Hand", "Segoe Print", cursive;
-  font-size: 1.08rem;
-  color: #5a3e28;
-  margin: 4px 0 0 22px;
-  line-height: 1.3;
-}
-.nb-choice.on .nb-choice-name { color: #b5522a; }
 .nb-field { margin: 8px 0; }
-.nb-field label, .nb-set-label {
+.nb-field label {
   display: block;
   font-family: "Source Serif 4", serif;
   font-weight: 600;
@@ -2367,7 +2281,6 @@ html.nb-notebook:not(.nb-x-goals) #settings .set-block-goals { display: none !im
 html.nb-notebook:not(.nb-x-looks) #settings .set-block-looks { display: none !important; }
 html.nb-notebook:not(.nb-x-friend) #settings .set-block-friend { display: none !important; }
 html.nb-notebook.nb-compare-open .nb-tabs,
-html.nb-notebook.nb-compare-open .nb-topbar,
 html.nb-notebook.nb-compare-open #nbSettingsPage,
 html.nb-notebook.nb-compare-open #nbToc,
 html.nb-notebook.nb-compare-open #nbTocBackdrop { display: none !important; }
@@ -2412,39 +2325,14 @@ html.nb-simple #friendCard,
 html.nb-simple #trackers,
 html.nb-simple #trackHint { display: none !important; }
 
-.nb-preview-mark { display: none !important; }
-
-html[data-theme="warm"] .nb-contents-btn,
-html[data-theme="warm"] .nb-back,
 html[data-theme="warm"] .nb-tabs,
-html[data-theme="warm"] .nb-topbar,
-html[data-theme="warm"] #nbSettingsPage,
-html[data-theme="warm"] .nb-preview-mark {
+html[data-theme="warm"] #nbSettingsPage {
   position: relative;
   z-index: 1;
 }
 html[data-theme="warm"] .nb-tabs { position: absolute; z-index: 6; }
 
 
-/* Beat Warm's default terracotta buttons so notebook chrome stays quiet. */
-html[data-theme="warm"] .nb-contents-btn,
-html[data-theme="warm"] .nb-back,
-html.nb-notebook .nb-contents-btn,
-html.nb-notebook .nb-back {
-  background: rgba(255, 250, 241, 0.9) !important;
-  color: #7a4a28 !important;
-  border: 1px solid rgba(181, 82, 42, 0.32) !important;
-  box-shadow: none !important;
-  filter: none !important;
-}
-html[data-theme="warm"] .nb-contents-btn:hover,
-html[data-theme="warm"] .nb-back:hover,
-html[data-theme="warm"] .nb-contents-btn:focus,
-html[data-theme="warm"] .nb-back:focus {
-  background: rgba(224, 176, 137, 0.35) !important;
-  color: #5a3018 !important;
-  filter: none !important;
-}
 html[data-theme="warm"] .nb-tab,
 html.nb-notebook .nb-tab {
   box-shadow: -1px 1px 0 rgba(90, 60, 20, 0.06) !important;

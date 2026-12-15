@@ -1,4 +1,4 @@
-// Brain Dump TEST v46 (Dec 10 2026)
+// Brain Dump TEST v47 (Dec 15 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -16,7 +16,7 @@ const $ = id => document.getElementById(id);
 const catInput = $('catInput'), addCatBtn = $('addCatBtn'), catSelect = $('catSelect');
 const itemInput = $('itemInput'), addItemBtn = $('addItemBtn'), micBtn = $('micBtn'), listEl = $('list');
 const howTo = $('howTo'), howToToggle = $('howToToggle');
-const modeRemove = null, modeGhost = null, selectBtn = $('selectBtn');
+const selectBtn = $('selectBtn');
 const toolbar = $('toolbar'), micStatus = $('micStatus');
 
 let items = JSON.parse(localStorage.getItem('bd-items') || '[]');
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v46';
+const APP_VERSION = 'v47';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -335,8 +335,12 @@ function atNoon(d) { const x = startOfDay(d); x.setHours(12); return x; }
 function parseDuePhrase(input, now) {
   now = now ? new Date(now) : new Date();
   const original = String(input || '');
-  const s = original.replace(/[\s.!?,;]+$/, '');
   const days = DUE_WEEKDAYS.join('|');
+  // v47: "on Monday the 21st" -> "on the 21st"
+  const s = original.replace(/[\s.!?,;]+$/, '').replace(new RegExp('\\b(?:' + days + ')\\s+(?=the\\s+\\d{1,2}(?:st|nd|rd|th)$)', 'i'), '');
+  // v47: "pay the card before the 25th or they'll charge a late fee": the date words come off, the rest stays.
+  const mid = s.match(/^(.*?\S)\s+((?:before|by)\s+the\s+\d{1,2}(?:st|nd|rd|th))[\s,]+(\S.*)$/i);
+  if (mid) { const r = parseDuePhrase(mid[1] + ' ' + mid[2], now); if (r.due) return { ...r, text: r.text + ' ' + mid[3] }; }
   // v45: "Mom's birthday is December 22nd", "call the bank Dec 15", "truck by December 31st".
   const md = s.match(new RegExp('^(.*?\\S)[\\s,]+((?:(?:due|by|on|before|is|are|was|for)\\s+){0,2})(' + DUE_MONTH_SRC + ')\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?$', 'i'));
   if (md) {
@@ -349,10 +353,10 @@ function parseDuePhrase(input, now) {
     }
   }
   // v45: "by the end of the month" -> the last day of this month.
-  const eom = s.match(/^(.*?\S)[\s,]+(?:(?:due|by|before|at|is)\s+)?(?:the\s+)?end\s+of\s+(?:the\s+|this\s+)?month$/i);
-  if (eom) {
-    const today = startOfDay(now);
-    return { text: eom[1], due: atNoon(new Date(today.getFullYear(), today.getMonth() + 1, 0)), phrase: s.slice(eom[1].length).trim() };
+  const eom = s.match(/^(.*?\S)[\s,]+(?:(?:due|by|before|at|is)\s+)?(?:the\s+)?end\s+of\s+(?:the\s+|this\s+)?(month|year)$/i);
+  if (eom) { // v47: "by the end of the year" -> Dec 31
+    const today = startOfDay(now), yr = /year/i.test(eom[2]);
+    return { text: eom[1], due: atNoon(new Date(today.getFullYear(), yr ? 12 : today.getMonth() + 1, 0)), phrase: s.slice(eom[1].length).trim() };
   }
   // v45: "Tuesday or Wednesday next week": due the first day, both stay in the words.
   const orDay = s.match(new RegExp('^(.*?\\S)\\s+((?:on\\s+)?(' + days + ')\\s+or\\s+(?:' + days + '))(\\s+next\\s+week)?$', 'i'));
@@ -361,7 +365,7 @@ function parseDuePhrase(input, now) {
     if (r.due) return { text: orDay[1] + ' ' + orDay[2], due: r.due, phrase: orDay[2] + (orDay[4] || '') };
   }
   // "call Bob tomorrow at 3" / "Thursday morning": the day sets the date and the words stay as said.
-  const timed = s.match(/^(.*\S)\s+(?:at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.?m\.?|p\.?m\.?))?|at\s+noon|in\s+the\s+(?:morning|afternoon|evening)|morning|afternoon|evening|night)$/i);
+  const timed = s.match(/^(.*\S)\s+(?:at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.?m\.?|p\.?m\.?))?|at\s+noon|in\s+the\s+(?:morning|afternoon|evening)|morning|afternoon|evening|night|at\s+the\s+[a-z]+)$/i);
   if (timed) {
     const r = parseDuePhrase(timed[1], now);
     if (r.due) return { text: s, due: r.due, phrase: r.phrase };
@@ -372,7 +376,7 @@ function parseDuePhrase(input, now) {
     const r = parseDuePhrase(first[2] + ' ' + first[1], now);
     if (r.due) return r;
   }
-  const re = new RegExp('(^|[\\s,;:–-]+)((?:(?:due|by|on|for|before|this|next)\\s+){0,2})(today|tonight|tomorrow|week|' + days + '|the\\s+(\\d{1,2})(?:st|nd|rd|th)|(\\d{1,2})(?:st|nd|rd|th))$', 'i');
+  const re = new RegExp('(^|[\\s,;:–-]+)((?:(?:due|by|on|for|before|this|next|is)\\s+){0,2})(today|tonight|tomorrow|week|' + days + '|the\\s+(\\d{1,2})(?:st|nd|rd|th)|(\\d{1,2})(?:st|nd|rd|th))$', 'i');
   const m = s.match(re);
   const none = { text: original.trim(), due: null, phrase: '' };
   if (!m) return none;
@@ -436,7 +440,7 @@ function parseDuePhrase(input, now) {
 function dueLabel(dueISO, now) {
   const d = new Date(dueISO);
   if (isNaN(d)) return '';
-  const diff = dayDiff(d, now || new Date());
+  const diff = dayDiff(d, now || new Date(bdNow()));
   if (diff === 0) return 'due today';
   if (diff === 1) return 'due tomorrow';
   if (diff === -1) return 'due yesterday';
@@ -444,7 +448,7 @@ function dueLabel(dueISO, now) {
   return 'due ' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 function dueState(dueISO, now) {
-  const diff = dayDiff(new Date(dueISO), now || new Date());
+  const diff = dayDiff(new Date(dueISO), now || new Date(bdNow()));
   if (diff < 0) return 'overdue';
   if (diff <= 1) return 'soon';
   return '';
@@ -2600,8 +2604,9 @@ function addItem(text, opts) {
       return twin;
     }
     // v45: no page named and none open: a page you already have that fits ("payroll" -> Admin).
-    if (opts.category === undefined && (!cat || isUnsortedName(cat))) {
-      const g = guessPage(parsedDue.text, voiceSomeday);
+    if (opts.category === undefined && (!cat || isUnsortedName(cat) || voiceIdea)) {
+      // v47: an idea goes to Ideas when you have one, even from another page.
+      const g = (voiceIdea && (categories.find(c => PAGE_GUESS[0].page.test(c.name)) || {}).name) || (cat && !isUnsortedName(cat) ? '' : guessPage(parsedDue.text, voiceSomeday));
       if (g) { cat = g; setStatus('Got it — in ' + g + '.'); }
     }
   }
@@ -4275,7 +4280,7 @@ function wordCount(s) { return String(s || '').trim().split(/\s+/).filter(Boolea
 // v44: iPhone often sends a long run of speech with no punctuation ("…the truck is leaking look at job 76 invoice job 58").
 // In a long unpunctuated piece, a clear to-do verb starts a new to-do when the words before it end a thought.
 const RUNON_VERB_RE = /\s+(?=(?:put|add|call|text|e-?mail|order|invoice|look\s+(?:at|into)|pick\s+up|schedule|buy|pay|book|figure\s+out|fix|check\s+on|meet|send|grab|go\s+to|work\s+on|find|finish|bring|drop\s+off)\b)/i;
-const RUNON_STOP_RE = /^(?:to|and|or|i|we|you|he|she|they|i['’]ll|we['’]ll|gonna|wanna|gotta|need|needs|have|has|must|should|can|could|will|would|please|then|also|let['’]?s|me|us|him|her|them|the|a|an|my|your|his|our|their|this|that|go|come|phone|conference|video|zoom|sales|service|missed|return|quick|big|first|last|next|one|some|no|not|don['’]t|didn['’]t|did|do|does|just|really|probably|might|may|help|try|trying)$/i;
+const RUNON_STOP_RE = /^(?:to|and|or|i|we|you|he|she|they|i['’]ll|we['’]ll|gonna|wanna|gotta|need|needs|have|has|must|should|can|could|will|would|please|then|also|let['’]?s|me|us|him|her|them|the|a|an|my|your|his|our|their|this|that|final|new|go|come|phone|conference|video|zoom|sales|service|missed|return|quick|big|first|last|next|one|some|no|not|don['’]t|didn['’]t|did|do|does|just|really|probably|might|may|help|try|trying)$/i;
 function splitRunOn(q) {
   if (wordCount(q) < 7 || /[.!?;,]/.test(q)) return [q];
   return cutWhere(q, RUNON_VERB_RE, (a, b) => wordCount(a) >= 3 && wordCount(b) >= 2 && !RUNON_STOP_RE.test(a.trim().split(/\s+/).pop()));
@@ -4369,7 +4374,8 @@ function queueFinalTranscript(text) {
     handleVoice(pending + ' scratch that');
     return;
   }
-  if (voiceBuffer && !looksIncomplete(voiceBuffer) && !continuesThought(text)) {
+  // v47: one breath can come as several final results; only a clear new to-do or command saves the waiting words early.
+  if (voiceBuffer && !looksIncomplete(voiceBuffer) && !continuesThought(text) && (startsTodo(text) || COMMANDISH_RE.test(stripLeadTalk(text)))) {
     const prev = voiceBuffer;
     voiceBuffer = '';
     handleVoice(prev);
@@ -4632,7 +4638,7 @@ function parseAddToDest(raw, opts) {
       // "milk, eggs, and bread" -> three items ("salt and pepper" with no comma stays one).
       // v45: only short plain pieces split; "the Oak Street roof, 28 squares" or "Monday, Wednesday and Friday" stay whole.
       const split = s => {
-        const bits = /,/.test(s) ? s.split(/\s*,\s*(?:and\s+)?|\s*,?\s+and\s+/).map(v => v.trim()).filter(Boolean) : [s];
+        const bits = /,/.test(s) ? s.split(/\s*,\s*(?:and\s+)?|\s*,?\s+and\s+/).map(v => v.trim()).filter(Boolean) : (inVoice() && splitThings(s)) || [s]; // v47 voice: "milk eggs and bread"
         return bits.length > 1 && bits.every((v, k) => plainListPiece(v, k)) ? bits : [s];
       };
       const list = split(text).concat(more ? split(more) : []).map(v => (/^(?:a|an)\s+(?!(?:lot|few|couple|bunch|dozen|little)\b)\S+/i.test(v) ? v.replace(/^(?:a|an)\s+/i, '') : v)); // v44
@@ -4929,7 +4935,7 @@ function applyCommand(cleanedRaw) {
 // A "dump" is everything said with less than 10 minutes between to-dos. Inside one dump:
 // chit-chat is skipped (and offered back), remarks become notes, the same to-do said twice is one item,
 // lists split, "Miller job, schedule…" stays one item, and the list reads in the order it was said.
-let voiceDepth = 0, voiceMade = [], voiceSomeday = false, dumpSkipped = [];
+let voiceDepth = 0, voiceMade = [], voiceSomeday = false, voiceIdea = false, dumpSkipped = [];
 let dumpId = 0, dumpLastAt = 0, dumpTailId = null, dumpLastItemId = null, itemSeqCounter = 0;
 const DUMP_GAP_MS = 10 * 60 * 1000;
 function inVoice() { return voiceDepth > 0; }
@@ -5028,6 +5034,8 @@ const CHAT_RES = [
   /^(?:first\s+)?let me\s+(?:set up|make|think|see|figure)\b/i,
   /^(?:man|geez|jeez|wow|ugh|god|boy)\b/i, /\b(?:this|the)\s+(?:week|day|month|year)\s+has\s+been\b/i, /\bi swear\b/i,
   /^(?:the\s+)?(?:big|main|first|next|last)\s+one$/i,
+  /^(?:i'?m back|where was i|that'?s a lot|let'?s get to work)\b/i, /\b(?:i'?m not gonna lie|keep going)\b/i, /^(?:the\s+)?last thing$/i,
+  /^(?:i think\s+)?(?:that'?s|that is)\s+everything\b/i,
   /^(?:it'?s|it is)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+(?:night|morning|afternoon|evening)$/i,
   /\balready\s+(?:paid|did|done|sent|called|handled|ordered|booked|took care of|finished)\b/i,
   /\b(?:so\s+)?(?:that'?s|that is|it'?s|it is)\s+(?:done|taken care of|handled)$/i,
@@ -5040,9 +5048,16 @@ function isChat(s) {
   if (SELF_TEST_RE.test(s0)) return true;
   // Whole-thought phrases ("I think that's everything, I'm going to bed") win even though "I'm going to" looks like a to-do.
   if (CHAT_RES.some(re => re.source.charAt(0) === '^' && re.source.slice(-1) === '$' && re.test(s0))) return true;
-  if (startsTodo(s0) || new RegExp(INTENT_SRC, 'i').test(s0)) return false;
+  const todo = startsTodo(s0) || new RegExp(INTENT_SRC, 'i').test(s0);
+  // v47: "Honestly…", "Hang on…", "Ugh…" with no to-do in any part is a remark.
+  if (!todo && REMARK_OPENER_RE.test(raw) && !s0.split(/\s*,\s*/).some(startsTodo)) return true;
+  if (todo) return false;
   return CHAT_RES.some(re => re.test(s0));
 }
+const REMARK_OPENER_RE = /^(?:(?:okay|ok|and|so|oh)[\s,]+)*(?:hang on|hold on|honestly|man|ugh|i swear|seriously)\b/i;
+// v47: lead filler ("um, before I forget") and bare intent words ("I need to") are never saved.
+const LEAD_FILLER_RE = /^(?:(?:um|uh|oh|so|and|okay)[\s,]+)*(?:before i forget|real quick|while i'?m thinking (?:of|about) it)\b[\s,]*/i;
+const ONLY_INTENT_RE = /^(?:i (?:need|gotta|want to|have to)|i need (?:to|you to)|remind me(?: to)?)$/i;
 function skipSaid(s) { const t = stripLeadTalk(s); if (t) dumpSkipped.push(t); }
 
 // "Actually no, don't cancel it" takes back the to-do just said, when it starts with that word.
@@ -5057,13 +5072,14 @@ function retractPrev(verb, said) {
 }
 
 // "bring the photos to that call", "I really need that one to stick": about the to-do just said.
-const BACKREF_RE = /\b(?:that|this|the same)\s+(call|meeting|appointment|one|visit|trip)\b/i;
+const BACKREF_RE = /\b(?:that|this|the same)\s+(call|meeting|appointment|one|visit|trip|invoice|estimate)\b/i;
 function backrefFits(prev, s) {
   const m = String(s).match(BACKREF_RE);
   if (!m || !prev) return false;
   const w = m[1].toLowerCase();
   if (w === 'call') return /\bcall/i.test(prev.text);
   if (w === 'meeting' || w === 'appointment') return /\b(?:meet|meeting|appointment)/i.test(prev.text);
+  if (w === 'invoice' || w === 'estimate') return prev.text.toLowerCase().includes(w);
   return true;
 }
 // "Oh wait, the Oak Street estimate, they called and want it sooner": a remark about one to-do from this dump.
@@ -5085,7 +5101,7 @@ const REMARK_START_RE = /^(?:i|i'?m|i'?ll|i'?ve|i'?d|she|she'?ll|she'?s|he|he'?l
 // "Miller job, I need to schedule…" -> "Miller job: schedule…"
 const LABEL_RE = /^(?:the\s+)?[\w'’-]+(?:\s+[\w'’-]+){0,2}\s+(?:job|project|house|account|property|remodel|roof|site)$/i;
 // "Someday idea, start a referral program" / "hire a crew lead, maybe next year"
-const SOMEDAY_LEAD_RE = /^(?:(?:(?:a\s+)?someday(?:\s+idea)?|(?:just\s+)?(?:an?\s+)?idea|maybe\s+(?:someday|down the road|one day)|down the road|one day|eventually|no rush)\s*[,:]\s*|(?:someday idea|maybe down the road|maybe someday|down the road)\s+)(?=\S)/i;
+const SOMEDAY_LEAD_RE = /^(?:(?:(?:a\s+)?someday(?:\s+idea)?|(?:just\s+)?(?:an?\s+|another\s+|new\s+)?idea|i had an idea|maybe\s+(?:someday|down the road|one day)|down the road|one day|eventually|no rush)\s*[,:]\s*(?:maybe next year\s*,?\s*)?|(?:someday idea|another idea|new idea|i had an idea|maybe down the road|maybe someday|down the road)\s+(?:maybe next year\s+)?)(?=\S)/i;
 const SOMEDAY_TAIL_RE = /\s*,\s*(?:(?:(?:that'?s|it'?s)\s+)?not urgent|(?:just\s+)?someday|maybe\s+(?:next year|someday|later|down the road)\b|no rush|down the road|next year|eventually)/i;
 function peelSomeday(t) {
   let text = String(t || ''), someday = false, note = '';
@@ -5093,7 +5109,7 @@ function peelSomeday(t) {
   if (a) { text = text.slice(a[0].length); someday = true; }
   const b = text.match(SOMEDAY_TAIL_RE);
   if (b && b.index > 0) { note = text.slice(b.index); text = text.slice(0, b.index); someday = true; }
-  return { text: toActionText(text) || String(t || ''), someday, note };
+  return { text: toActionText(text) || String(t || ''), someday, note, idea: !!a && /\bidea\b/i.test(a[0]) };
 }
 
 // Lists: "pick up milk, dog food and paper towels" -> three items. Only short plain pieces; voice only.
@@ -5198,7 +5214,8 @@ function fixSpokenCorrections(s) {
 
 const COMMANDISH_RE = /^(?:make category|category|sub[\s-]?category|move|correction|scratch|delete|give|set a deadline|put|add|never ?mind)\b/i;
 function fileSpokenSentence(sentence, out) {
-  let whole = String(sentence || '').trim();
+  // v47: "…, don't let me forget that one" at the end is dropped; the rest stays its own to-do.
+  let whole = String(sentence || '').trim().replace(/[\s,]+(?:so\s+)?don'?t let me forget(?:\s+(?:that|it|about it))?(?:\s+one)?[\s.!]*$/i, '');
   if (!whole) return;
   // No commas from the phone: "the big one add payroll hours to admin" -> "the big one, add payroll hours to admin"
   // (only when what follows is an "add … to <a page you have>").
@@ -5220,15 +5237,21 @@ function fileSpokenSentence(sentence, out) {
     }
   }
   const ctx = { fact: null };
-  parts.forEach((t, k) => fileSpokenPart(t, ctx, out, k < parts.length - 1));
+  // v47: "…is the 18th at 3, put that in Family": the date stays on this to-do (it is not a fact for the next one).
+  parts.forEach((t, k) => fileSpokenPart(t, ctx, out, k < parts.length - 1 && !/^(?:put|move|file|stick)\s+(?:that|it|this)\b/i.test(stripLeadTalk(parts[k + 1])), false, k > 0));
   if (ctx.fact) { const f = ctx.fact.text; ctx.fact = null; fileSpokenPart(f, ctx, out, false, true); }
 }
-function fileSpokenPart(t, ctx, out, hasNext, plain) {
+function fileSpokenPart(t, ctx, out, hasNext, plain, later) {
   t = String(t || '').trim().replace(/[\s,]+but(?:\s+first)?$/i, '').trim()
     .replace(new RegExp('^(?:what else|hang on|hold on|oh wait|wait|anyway)[\\s,]+(?=(?:' + TODO_VERB_SRC + ')\\b)', 'i'), '');
-  if (!t) return;
+  const lead = t.replace(LEAD_FILLER_RE, '');
+  if (!lead || ONLY_INTENT_RE.test(lead)) return;
+  if (lead !== t) t = toActionText(lead);
   if (!plain) {
     if (isChat(t)) { skipSaid(t); return; }
+    // v47: "…, so write that up Wednesday" (split off this sentence): the day goes on the to-do just said.
+    const dd = parseDuePhrase(t, new Date(bdNow())), pv = later && dumpPrev();
+    if (pv && dd.due && /^(?:\w+\s+)?(?:that|it)(?:\s+(?:up|out|done|over))?$/i.test(stripLeadTalk(dd.text))) { pv.due = dd.due.toISOString(); pv.dueText = dd.phrase; save(); render(); return; }
     const rx = stripLeadTalk(t).match(RETRACT_RE);
     if (rx) { retractPrev(rx[1], t); return; }
     const prev = dumpPrev();
@@ -5250,11 +5273,11 @@ function fileSpokenPart(t, ctx, out, hasNext, plain) {
     if (rm && startsTodo(rm[1]) && REMARK_START_RE.test(rm[2])) { text = rm[1]; note = rm[2]; }
   }
   const before = voiceMade.length;
-  voiceSomeday = sd.someday;
+  voiceSomeday = sd.someday; voiceIdea = sd.idea;
   try {
     if (applyCommand(text)) out.command = true;
     else (splitVoiceList(text) || [text]).forEach(x => out.made.push(captureOpen ? handleCaptureText(x) : addItem(x)));
-  } finally { voiceSomeday = false; }
+  } finally { voiceSomeday = false; voiceIdea = false; }
   const made = voiceMade.slice(before).filter(Boolean);
   if (made.length) {
     if (note) addNote(made[0], note);
@@ -5325,6 +5348,9 @@ function handleVoiceInner(raw) {
     return;
   }
 
+  // v47: "No wait, make that 34 squares" / "Actually, make it 34" right after a to-do with a number changes that number.
+  const fix = stripLeadTalk(cleaned.raw).match(/^(?:(?:no|wait|sorry|correction)[\s,]+)*make\s+(?:that|it)\s+(\d+(?:\.\d+)?)(?:\s+[a-z]+)?[\s.!?]*$/i), last = fix && dumpPrev();
+  if (last && /\d/.test(last.text)) { last.text = last.text.replace(/\d+(?:\.\d+)?(?!.*\d)/, fix[1]); save(); render(); return; }
   // Commands that name an item ("move buy milk to Home", "correction …") are read whole, never split.
   if (/^(?:correction|move|sub[\s-]?category|category|make category|give|set a deadline|scratch that,?\s+move)\b/i.test(stripVoiceWrap(cleaned.raw)) && applyCommand(cleaned.raw)) return;
 
