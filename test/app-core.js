@@ -1,4 +1,4 @@
-// Brain Dump TEST v47 (Dec 15 2026)
+// Brain Dump TEST v48 (Dec 15 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v47';
+const APP_VERSION = 'v48';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -338,9 +338,9 @@ function parseDuePhrase(input, now) {
   const days = DUE_WEEKDAYS.join('|');
   // v47: "on Monday the 21st" -> "on the 21st"
   const s = original.replace(/[\s.!?,;]+$/, '').replace(new RegExp('\\b(?:' + days + ')\\s+(?=the\\s+\\d{1,2}(?:st|nd|rd|th)$)', 'i'), '');
-  // v47: "pay the card before the 25th or they'll charge a late fee": the date words come off, the rest stays.
-  const mid = s.match(/^(.*?\S)\s+((?:before|by)\s+the\s+\d{1,2}(?:st|nd|rd|th))[\s,]+(\S.*)$/i);
-  if (mid) { const r = parseDuePhrase(mid[1] + ' ' + mid[2], now); if (r.due) return { ...r, text: r.text + ' ' + mid[3] }; }
+  // v48: SPOKEN only: "pay the card before the 25th or they'll charge a late fee": only the date words come off.
+  const mid = inVoice() && s.match(/^(.*?\S)\s+(before\s+the\s+\d{1,2}(?:st|nd|rd|th))(?:\s*,\s*|\s+(?=(?:or|so|because|and\s+then)\s))(\S.*)$/i);
+  if (mid) { const r = parseDuePhrase(mid[1] + ' ' + mid[2], now); if (r.due && r.text === mid[1]) return { ...r, text: r.text + ' ' + mid[3] }; }
   // v45: "Mom's birthday is December 22nd", "call the bank Dec 15", "truck by December 31st".
   const md = s.match(new RegExp('^(.*?\\S)[\\s,]+((?:(?:due|by|on|before|is|are|was|for)\\s+){0,2})(' + DUE_MONTH_SRC + ')\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?$', 'i'));
   if (md) {

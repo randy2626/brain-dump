@@ -1,4 +1,4 @@
-// Brain Dump TEST v47 (Dec 15 2026)
+// Brain Dump TEST v48 (Dec 15 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -1082,7 +1082,7 @@ render();
 
   function shortLabel(name) {
     name = String(name || "");
-    return name.length > 18 ? name.slice(0, 17) + "…" : name;
+    return name.length > 40 ? name.slice(0, 39) + "…" : name; // v48: long names wrap onto 2 lines
   }
   function escHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {

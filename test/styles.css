@@ -1859,7 +1859,7 @@ html.nb-notebook:not([data-nb-page="front"]) #whyLine { display: none !important
 }
 .nb-tab > span {
   font-family: Caveat, "Patrick Hand", "Segoe Print", cursive;
-  font-size: 13px;
+  font-size: 12px; /* v48: long page names wrap onto 2 lines inside the tab */
   letter-spacing: 0.06em;
   line-height: 1;
   pointer-events: none;
