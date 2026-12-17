@@ -1,4 +1,4 @@
-// Brain Dump TEST v48 (Dec 15 2026)
+// Brain Dump TEST v49 (Dec 17 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -1601,8 +1601,9 @@ render();
     if (original) {
       try { original(); } catch (e) {}
     }
+    // Settings is a page with its own tab now, so the old panel's hidden header and close button go.
     var setClose = $("setClose");
-    if (setClose) setClose.onclick = function () { nbGo(FRONT); };
+    if (setClose) setClose.parentNode.remove();
 
     var more = $("nbMoreSettings");
     if (more) {

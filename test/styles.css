@@ -2276,7 +2276,6 @@ html.nb-notebook[data-nb-page="settings"] #settings {
   padding: 0;
   margin: 0 0 18px;
 }
-html.nb-notebook[data-nb-page="settings"] #settings .set-head { display: none; }
 html.nb-notebook:not(.nb-x-goals) #settings .set-block-goals { display: none !important; }
 html.nb-notebook:not(.nb-x-looks) #settings .set-block-looks { display: none !important; }
 html.nb-notebook:not(.nb-x-friend) #settings .set-block-friend { display: none !important; }

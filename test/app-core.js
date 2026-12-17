@@ -1,4 +1,4 @@
-// Brain Dump TEST v48 (Dec 15 2026)
+// Brain Dump TEST v49 (Dec 17 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v48';
+const APP_VERSION = 'v49';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -826,7 +826,7 @@ function renderWelcome(step) {
     wireChips(card, draft.become);
     attachDictation($('obBecomeMic'), $('obBecome'));
     const next = () => { draft.becomeText = $('obBecome').value.trim(); renderWelcome(2); };
-    $('obNext1').onclick = next; $('obSkip1').onclick = () => renderWelcome(2);
+    $('obNext1').onclick = next; $('obSkip1').onclick = () => { profile = Object.assign(profile || {}, { skipped: true }); saveProfile(profile); card.style.display = 'none'; };
     $('obBecome').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); next(); } };
   } else if (step === 2) {
     card.innerHTML = dots + `<div class="ob-title">What matters most to you right now?</div>
@@ -907,7 +907,7 @@ function openSettings() {
     profile = Object.assign({}, profile || {}, { become, becomeText: $('setBecome').value.trim(), matters: $('setMatters').value.trim(), nudge, checkins: !!($('setCheckins') && $('setCheckins').checked), setupDone: true, skipped: false });
     saveProfile(profile); renderWhy(); closeSettings(); maybeShowNudge(); maybeShowFriend(); setStatus('Saved');
   };
-  $('setRerun').onclick = () => { closeSettings(); draft = { become: [...become], becomeText: (profile && profile.becomeText) || '', matters: (profile && profile.matters) || '', nudge, look: currentTheme || 'warm' }; renderWelcome(1); $('welcome').scrollIntoView({ block: 'nearest' }); };
+  $('setRerun').onclick = () => { if (window.__bdNotebook) window.__bdNotebook.setExtras({ goals: true }, false); goFront(); draft = { become: [...become], becomeText: (profile && profile.becomeText) || '', matters: (profile && profile.matters) || '', nudge, look: currentTheme || 'warm' }; renderWelcome(1); $('welcome').scrollIntoView({ block: 'nearest' }); };
   $('setClear').onclick = () => {
     askSheet({ title: 'Clear your why and nudge setting?', body: 'You can set them up again any time.', ok: 'Clear', cancel: 'Keep them', danger: true }).then(yes => {
       if (!yes) return;
@@ -916,6 +916,8 @@ function openSettings() {
   };
   panel.scrollIntoView({ block: 'nearest' });
 }
+// Leave Settings for the Front page the same way the side tab does (notebook look), so Front cards show.
+function goFront() { closeSettings(); if (window.__bdNotebook) window.__bdNotebook.go('front', { instant: true }); }
 function closeSettings() { const p = $('settings'); p.style.display = 'none'; p.innerHTML = ''; }
 
 
@@ -1668,7 +1670,7 @@ function wireFriendSettings(panel) {
   panel.querySelectorAll('.fc-unmute').forEach(function (b) {
     b.onclick = function () { unmuteGoal(b.dataset.goal); var row = b.closest('.fc-muted-row'); if (row) row.remove(); setStatus('I’ll check in about that again'); };
   });
-  var showAfter = function (fn) { closeSettings(); fn(); };
+  var showAfter = function (fn) { goFront(); fn(); };
   panel.querySelector('#setShowWeekly').onclick = function () { showAfter(function () { showWeekly({ scroll: true }); }); };
   panel.querySelector('#setPrevCheckin').onclick = function () {
     showAfter(function () { var g = friendGoals()[0] || 'Always learning'; showCheckin(g, { preview: true, scroll: true }); });
@@ -3356,7 +3358,7 @@ function exportPlainText() {
     const pad = indent || '';
     let s = pad + (it.ghosted ? '✓ ' : '• ') + (it.text || '');
     if (it.due) {
-      try { s += '  (due ' + (typeof dueLabel === 'function' ? dueLabel(it.due) : it.due) + ')'; } catch (e) { s += '  (due)'; }
+      try { s += '  (' + (typeof dueLabel === 'function' ? dueLabel(it.due) : 'due ' + it.due) + ')'; } catch (e) { s += '  (due)'; }
     }
     if (it.ghosted) s += '  — done ' + formatFinishedAt(it.finishedAt || it.doneAt);
     return s;
@@ -3717,7 +3719,7 @@ function introDue() {
   if (introWasSeen()) return false;
   if (notebookHasData()) return false;
   if (isCaptureMode()) return false;
-  return true;
+  return !/[?&]compare=1(?:&|$)/.test(location.search || '');
 }
 function closeIntro() {
   document.querySelectorAll('.bd-intro-sheet').forEach(s => {
@@ -4375,7 +4377,8 @@ function queueFinalTranscript(text) {
     return;
   }
   // v47: one breath can come as several final results; only a clear new to-do or command saves the waiting words early.
-  if (voiceBuffer && !looksIncomplete(voiceBuffer) && !continuesThought(text) && (startsTodo(text) || COMMANDISH_RE.test(stripLeadTalk(text)))) {
+  // v49: unless it is one long unpunctuated breath, which splitBreath cuts where the pauses were.
+  if (voiceBuffer && !looksIncomplete(voiceBuffer) && !continuesThought(text) && (startsTodo(text) || COMMANDISH_RE.test(stripLeadTalk(text))) && splitBreath(voiceBuffer + ' ' + text).length < 2) {
     const prev = voiceBuffer;
     voiceBuffer = '';
     handleVoice(prev);
@@ -5290,8 +5293,30 @@ function fileSpokenPart(t, ctx, out, hasNext, plain, later) {
   }
 }
 
+// v49: one long breath with no punctuation ("…tomorrow morning um so what else oh yeah add…"): cut it where a person
+// would have paused, so each piece goes through the same rules as a sentence said on its own. Spoken only.
+const RUNON_CUE_SRC = "(?:(?:and\\s+)?i\\s+need\\s+to|i\\s+gotta|so\\s+then|(?:oh|no)\\s+wait|actually\\s+no|never\\s+mind|(?:someday|another)\\s+idea|okay\\s+(?:seriously|so|i['’]m\\s+back|i\\s+think)|um|ugh|(?:and\\s+)?honestly|man|hang\\s+on|my\\s+wife\\s+wants\\s+me\\s+to|that['’]s\\s+a\\s+lot|also|oh\\s+and|and\\s+attach|make\\s+that\\s+\\d|add|remind\\s+me|(?:the|my)\\s+\\w+\\s+(?:have|has)\\s+(?:their|his|her))\\b";
+function splitBreath(raw) {
+  const s = String(raw || '').trim();
+  if (/[.!?,;:]/.test(s) || wordCount(s) < 14) return [s];
+  const pages = categories.map(c => c.name.toLowerCase().replace(/[^a-z0-9' ]/g, '')).filter(Boolean).join('|');
+  let t = s.replace(new RegExp('\\s+(?=' + RUNON_CUE_SRC + ')', 'gi'), '\n')
+    .replace(new RegExp("([a-z0-9']+)\\s+(?=" + TODO_VERB_SRC + '\\b)', 'gi'), (m, w) => /^add$/i.test(w) || RUNON_STOP_RE.test(w) ? m : w + '\n')
+    // "…clean out the truck it smells like…": the comma a person paused at, so the remark becomes a note as in Mode A.
+    .replace(/([a-z0-9']+)\s+(?=(?:it|they|she|he)(?:['’]s|['’]re|\s+(?:is|are|smells|looks))\b)/gi, (m, w) => RUNON_STOP_RE.test(w) || /^(?:before|after|when|if|until|since|because|said)$/i.test(w) ? m : w + ', ');
+  if (pages) t = t.replace(new RegExp('\\b((?:to|in)\\s+(?:' + pages + '))\\s+(?!' + REMARK_START_RE.source.slice(1) + ')', 'gi'), '$1\n');
+  const out = [];
+  t.split('\n').forEach(p => {
+    const k = out.length - 1;
+    if (k >= 0 && (wordCount(out[k]) < 3 || (endsMidSentence(out[k]) && !/\bwas i$/i.test(out[k])))) out[k] += ' ' + p; else out.push(p);
+  });
+  return out;
+}
+
 function handleVoice(raw) {
   const top = voiceDepth === 0;
+  const runOn = top ? splitBreath(raw) : [];
+  if (runOn.length > 1) { runOn.forEach(p => handleVoice(p)); return; }
   if (top) { voiceMade = []; dumpSkipped = []; }
   voiceDepth++;
   try { handleVoiceInner(fixSpokenCorrections(raw)); }
