@@ -2945,3 +2945,12 @@ html[data-theme="warm"] .howto-welcome button.footer-link {
 .smart-sheet .tip-steps li { margin-bottom: 5px; }
 .smart-sheet button { display: block; width: 100%; min-height: 46px; margin-bottom: 8px; text-align: center; }
 
+/* v50: Add button wrapper, Get started steps, due-today rows */
+#addBtn { display: flex; }
+.fc-steps { margin: 6px 0 2px; }
+.fc-step, .nudge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 0; border-top: 1px dashed rgba(122, 90, 58, 0.3); }
+.fc-step-text, .nudge-text { flex: 1 1 100%; overflow-wrap: anywhere; }
+.fc-yt { color: #b5522a; font-weight: 600; }
+.fc-step button, .nudge-row button { min-height: 40px; padding: 4px 12px; }
+.nudge-list { margin: 8px 0 4px; }
+.nudge-late { font-size: 12px; padding: 1px 6px; border-radius: 8px; background: rgba(181, 82, 42, 0.12); color: #b5522a; }

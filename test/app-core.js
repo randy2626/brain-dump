@@ -1,4 +1,4 @@
-// Brain Dump TEST v49 (Dec 17 2026)
+// Brain Dump TEST v50 (Dec 17 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v49';
+const APP_VERSION = 'v50';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -970,10 +970,25 @@ function maybeShowNudge() {
   }
   if (!msg) return;
   if (!clear) msg += friendTail(seed);
+  // v50: the due-today / overdue to-dos themselves, each one tap from Done or Tomorrow.
+  const rows = dueNow.slice(0, 5).map(it => `<div class="nudge-row" data-id="${it.id}"><span class="nudge-text">${esc(it.text)}${dayDiff(it.due, now) < 0 ? ' <span class="nudge-late">Overdue</span>' : ''}</span>
+    <button type="button" class="secondary" data-nd="done">✓ Done</button><button type="button" class="secondary" data-nd="later">Tomorrow</button></div>`).join('');
   card.innerHTML = `<div class="ob-title">${friendLine('nudgeTitle', {}, seed)}</div>
-    <div class="ob-sub">${msg}</div>
+    <div class="ob-sub">${msg}</div>${rows ? `<div class="nudge-list">${rows}</div>` : ''}
     <div class="ob-actions"><button type="button" id="nudgeOk">Got it</button></div>`;
   card.style.display = 'block';
+  const list = card.querySelector('.nudge-list');
+  if (list) list.onclick = ev => {
+    const b = ev.target.closest('button[data-nd]'), row = b && b.closest('.nudge-row');
+    const it = row && items.find(i => i.id == row.dataset.id);
+    if (!it) return;
+    row.remove();
+    if (!list.querySelector('.nudge-row')) list.remove();
+    if (b.dataset.nd === 'done') markItemDone(it);
+    else { setItemDue(it, 1); save(); render(); }
+  };
+  const overdue = dueNow.filter(i => dayDiff(i.due, now) < 0).length;
+  friendAIUpgrade(card, '.ob-sub', { mode: 'nudge', dueToday: dueNow.length - overdue, overdue, trackersBehind: shortTrackers.length });
   $('nudgeOk').onclick = () => {
     hideNudge();
     try {
@@ -1015,7 +1030,7 @@ var FRIEND_COPY = /*FRIEND_COPY_START*/{
     weeklyFocus: ["Got it. {n} gentle focus {things} for the week, marked with a ★.", "Starred {n} for this week. One at a time is plenty."],
     weeklyNotNow: ["That's okay. It's in Settings whenever you'd like it.", "No problem at all. I'll check in next week."],
     driftTitle: ["Just a soft thought", "A gentle check-in"],
-    drift: ["You mentioned {said} matters to you, and I haven't seen {missing} this week. Is it still something you want, or would you like to adjust it?", "No pressure at all: {said} has been quiet for a week. Want to add one tiny thing for it, or let it rest for now?", "I noticed {said} hasn't come up lately. That's okay. Would it help to add something small?"],
+    drift: ["You mentioned {said} matters to you, and I haven't seen {missing} lately. Is it still who you want to be, or would you like to adjust it?", "No pressure at all: {said} has been quiet for a bit. Want to add one tiny thing for it, or let it rest for now?", "I noticed {said} hasn't come up lately. That's okay. Would it help to add something small?"],
     mute: ["Of course. I won't bring up {said} again. You can change that in Settings.", "That makes sense. I'll stop asking about {said}."],
     addFor: ["Okay. Whatever you add next will be tied to {goal}.", "Sounds good. Your next item will be for {goal}."],
     biggerTitle: ["Would a little help with something bigger be nice?"],
@@ -1048,7 +1063,7 @@ var FRIEND_COPY = /*FRIEND_COPY_START*/{
     weeklyFocus: ["Got it. ★ on {n} for this week.", "Starred {n}. That's your week, right there."],
     weeklyNotNow: ["No worries. It's in Settings if you want it later.", "All good. I'll pretend I didn't see that. Catch you next week."],
     driftTitle: ["Real talk", "Quick check-in", "Honest friend moment"],
-    drift: ["Hey, real talk: we said {said} mattered, but I haven't seen {missing} this week. Still a goal, or should we rethink it?", "Noticed something: {said} has been quiet for a week. Life happens. Keep it, or change it up?", "Friend check: nothing for {said} in 7 days. Want to give it one small thing, or is it time to recalibrate?"],
+    drift: ["Hey, real talk: we said {said} mattered, but I haven't seen {missing} lately. Still who you want to be, or should we rethink it?", "Noticed something: {said} has been quiet for a bit. Life happens. Keep it, or change it up?", "Friend check: nothing for {said} in a while. Want to give it one small thing, or is it time to recalibrate?"],
     mute: ["Got it, I'll stop asking about {said}. You can undo that in Settings.", "Fair enough. No more check-ins about {said}."],
     addFor: ["Okay! Whatever you add next gets tied to {goal}.", "Nice. Your next item counts toward {goal}."],
     biggerTitle: ["Want me to help with something bigger?"],
@@ -1081,7 +1096,7 @@ var FRIEND_COPY = /*FRIEND_COPY_START*/{
     weeklyFocus: ["{n} targets locked. ★ Execute!", "Locked in {n}. No excuses!"],
     weeklyNotNow: ["Fine. It's in Settings when you're ready to report.", "Noted. I'll be back next week. I always come back."],
     driftTitle: ["Attention!", "Status check!"],
-    drift: ["You said {said} mattered! Seven days, and I haven't seen {missing}. Still a goal, or are we changing orders?", "Seven days quiet on {said}. You set this goal, soldier. Recommit or rethink it!", "Report: zero activity on {said} this week. Fix it or change the plan!"],
+    drift: ["You said {said} mattered! Days now, and I haven't seen {missing}. Still who you want to be, or are we changing orders?", "Radio silence on {said}. You picked who you want to be, soldier. Recommit or rethink it!", "Report: zero activity on {said} lately. Fix it or change the plan!"],
     mute: ["Understood. {said} is off the radar. Settings if you change your mind.", "Copy. No more reports on {said}."],
     addFor: ["Good. Next item goes to {goal}. Make it count!", "Next item is for {goal}. Go!"],
     biggerTitle: ["What's the mission?"],
@@ -1105,7 +1120,7 @@ var FRIEND_COPY = /*FRIEND_COPY_START*/{
       weeklyBig: ["{n} done this week! Hell yes! Keep moving!", "{n} things down! Damn good work. Same again next week!"],
       weeklyNone: ["Zero done this week?! Shit happens. Once. Pick one thing and start now!", "Rough damn week. Shake it off! One target. Go!"],
       weeklyAsk: ["What's the damn mission for next week?!", "Pick your targets. We get shit done next week!"],
-      drift: ["Seven days, nothing on {said}. Damn it, you set this goal. Recommit or rethink it!", "{said}: no movement in a week. Get your shit together on it or change the plan. Your call!"],
+      drift: ["Days now, nothing on {said}. Damn it, you said this is who you want to be. Recommit or rethink it!", "{said}: no movement lately. Get your shit together on it or change the plan. Your call!"],
       nudgeOpen: ["{n} {things} on the list. Pick one. Let's fucking go!", "{n} {things} open. Get your ass moving on one!"],
       tailStay: ["Today. Let's fucking go!", "No more waiting. Get shit done!"]
     }
@@ -1126,7 +1141,7 @@ var FRIEND_COPY = /*FRIEND_COPY_START*/{
     weeklyFocus: ["Okay, {n} starred. Those are happening. ★", "{n} locked in. I'm holding you to it. Like, a lot."],
     weeklyNotNow: ["Fine, fine. It's in Settings. I'll act like I'm not hurt.", "Okay, skipping it. I'll be back next week, though. I always come back."],
     driftTitle: ["Okay, real talk", "Yeah, I'm gonna say it"],
-    drift: ["Hey, yeah, I'm gonna be annoying: you said {said} mattered, and I haven't seen {missing} all week. Still the goal, or are we changing it?", "Not judging, just noticing: {said} has been dead quiet for a week. You still want this? Because I think you do.", "Real talk, because I care: I haven't seen {missing} in 7 days. Want to throw one thing on the list for {said} right now?"],
+    drift: ["Hey, yeah, I'm gonna be annoying: you said {said} mattered, and I haven't seen {missing} in a while. Still who you want to be, or are we changing it?", "Not judging, just noticing: {said} has been dead quiet lately. You still want this? Because I think you do.", "Real talk, because I care: I haven't seen {missing} in days. Want to throw one thing on the list for {said} right now?"],
     mute: ["Got it, I'll drop the {said} thing. Undo's in Settings if you miss me nagging.", "Fair. I'll stop bringing up {said}."],
     addFor: ["Yes. Next thing you add is for {goal}. Go.", "Love it. Whatever you add next counts for {goal}."],
     biggerTitle: ["Okay, what are we working toward?"],
@@ -1158,7 +1173,7 @@ var FRIEND_COPY = /*FRIEND_COPY_START*/{
       weeklyBig: ["{n} things done this week? Hell yes. Who even are you.", "Damn, {n} done. You're actually doing it."],
       weeklyNone: ["Yeah, kind of a shit week. It happens. Pick one thing and let's get you rolling again.", "Nothing checked off. Hell, we all have those. One thing?"],
       weeklyAsk: ["So what shit are we getting done next week?", "What's actually getting done next week? For real this time, damn it."],
-      drift: ["Hey, yeah, I'm gonna be annoying: you said {said} mattered and I haven't seen {missing} all damn week. Still the goal, or are we changing it?", "Real talk: {said} has been dead quiet for 7 days. You want this. Let's get some shit done for it."],
+      drift: ["Hey, yeah, I'm gonna be annoying: you said {said} mattered and I haven't seen {missing} in a damn while. Still who you want to be, or are we changing it?", "Real talk: {said} has been dead quiet for days. You want this. Let's get some shit done for it."],
       nudgeOpen: ["{n} {things} in the dump. Pick one. Let's fucking go.", "{n} {things} waiting. Get some shit done, you've got this."],
       tailStay: ["One thing today. Let's fucking go.", "Today. No bullshit, you've got this."]
     }
@@ -1264,6 +1279,95 @@ function friendTail(seed) {
   if (l === 'stay') return ' ' + friendLine('tailStay', {}, seed);
   return '';
 }
+// v50: check-ins come faster the more help you asked for. 0 = Off.
+function checkinIntervalDays() { return { stay: 3, check: 5, light: 7 }[friendLevel()] || 0; }
+
+// ---- v50 AI Friend: personal copy from the capped proxy. Offline, blocked, slow or 429 = keep the scripted line, silently. ----
+var friendAICache; // set on first use: maybeShowNudge() can run before this line does
+function friendOn() { return !window.__bdNotebook || !!window.__bdNotebook.extras().friend; }
+function friendClientId() {
+  try {
+    var id = localStorage.getItem('bd-client-id');
+    if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); localStorage.setItem('bd-client-id', id); }
+    return id;
+  } catch (e) { return 'anon'; }
+}
+// Always resolves: the AI's JSON when ok, else null. The same request is sent once per visit (re-renders reuse it).
+function callFriendAI(payload) {
+  var cuss = false;
+  try { cuss = localStorage.getItem('bd-voice-cuss') === '1'; } catch (e) {}
+  var body = JSON.stringify(Object.assign({ voice: voiceStyle(), cuss: cuss }, payload));
+  friendAICache = friendAICache || {};
+  if (friendAICache[body]) return friendAICache[body];
+  if (typeof fetch !== 'function' || navigator.onLine === false) return Promise.resolve(null);
+  var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
+  friendAICache[body] = fetch('https://app.highcaliberiowa.com/bd-ai/friend', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-BD-Client-Id': friendClientId() }, body: body, signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .catch(function () { return null; })
+    .then(function (j) { clearTimeout(timer); return j && j.ok ? j : null; });
+  return friendAICache[body];
+}
+// Swap a card line for the AI's version once it arrives, if the card is still on screen.
+function friendAIUpgrade(c, sel, payload) {
+  var el = c && c.querySelector(sel);
+  if (!el || !friendOn()) return;
+  callFriendAI(Object.assign({ who: friendGoals() }, payload)).then(function (r) { if (r && r.text && el.isConnected) el.textContent = r.text; });
+}
+
+// ---- v50 Get started: up to 3 small first steps for a who-you-want-to-be pick or a big to-do ----
+function starterFallback(target) {
+  return { text: 'Three small ways to start on “' + target + '”:', steps: [
+    { text: 'Watch one beginner video on ' + target, searchQuery: target + ' for beginners' },
+    { text: 'Spend 10 minutes on ' + target + ' today', searchQuery: '' },
+    { text: 'Pick a time this week for ' + target, searchQuery: '' }
+  ] };
+}
+function showStarter(target) {
+  target = String(target || '').trim();
+  if (!target) return;
+  goFront();
+  var c = friendCardShell('starter', '<div class="fc-kicker">Get started</div><div class="fc-title">' + esc(target) + '</div>' +
+    '<div class="fc-msg">Thinking…</div><div class="fc-steps"></div>');
+  if (!c) return;
+  c.querySelector('.fc-x').onclick = hideFriend;
+  try { c.scrollIntoView({ block: 'center' }); } catch (e) {}
+  var msg = c.querySelector('.fc-msg'), box = c.querySelector('.fc-steps');
+  callFriendAI({ mode: 'starter', target: target, who: friendGoals() }).then(function (r) {
+    if (!box.isConnected) return;
+    var steps = r && Array.isArray(r.steps) ? r.steps.filter(function (s) { return s && s.text; }).slice(0, 3) : [];
+    if (!steps.length) { r = starterFallback(target); steps = r.steps; }
+    msg.textContent = r.text || '';
+    box.innerHTML = steps.map(function (s, i) {
+      var q = String(s.searchQuery || '').trim();
+      return '<div class="fc-step"><span class="fc-step-text">' + esc(s.text) + '</span>' +
+        (q ? '<a class="fc-yt" href="https://www.youtube.com/results?search_query=' + encodeURIComponent(q) + '" target="_blank" rel="noopener noreferrer">▶ Videos</a>' : '') +
+        '<button type="button" class="secondary fc-add" data-i="' + i + '">+ Add</button></div>';
+    }).join('');
+    box.querySelectorAll('.fc-add').forEach(function (b) {
+      b.onclick = function () { addItem(String(steps[b.dataset.i].text), { fromStarter: true, keepInput: true }); b.textContent = 'Added ✓'; b.disabled = true; };
+    });
+  });
+}
+
+// ---- v50 drift streak: 5+ new to-dos in a row, ask the AI if any of them fit who you want to be ----
+function noteDriftStreak(text) {
+  var s = [];
+  try { s = JSON.parse(fGet('bd-drift-streak') || '[]'); } catch (e) {}
+  if (!Array.isArray(s)) s = [];
+  s = s.concat([text]).slice(-10);
+  var p = profile || {};
+  var ready = s.length >= 5 && p.checkins && friendGoals().length && friendLevel() !== 'off' && friendOn() &&
+    (friendPreviewMode() || Date.now() - (Number(fGet('bd-streak-last')) || 0) >= FRIEND_DAY);
+  fSet('bd-drift-streak', JSON.stringify(ready ? [] : s));
+  if (!ready) return;
+  callFriendAI({ mode: 'checkin', reason: 'streak', who: friendGoals(), recentItems: s.slice(-5) }).then(function (r) {
+    if (!r || r.aligned !== false || !r.text) return;
+    fSet('bd-streak-last', String(Date.now()));
+    var w = document.getElementById('welcome');
+    if (!(w && w.style.display === 'block')) showCheckin(r.target || friendGoals()[0], { ai: r });
+  });
+}
 
 // ---- Goals ----
 function friendGoalsOf(p) {
@@ -1337,18 +1441,19 @@ function driftGoal(now) {
   var muted = p.mutedGoals || [];
   var goals = friendGoals().filter(function (g) { return muted.indexOf(g) < 0; });
   if (!goals.length) return null;
-  if (now - friendSinceMs() < 7 * FRIEND_DAY) return null;
-  for (var i = 0; i < goals.length; i++) if (now - goalActivityMs(goals[i]) >= 7 * FRIEND_DAY) return goals[i];
+  var gap = checkinIntervalDays() * FRIEND_DAY;
+  if (now - friendSinceMs() < gap) return null;
+  for (var i = 0; i < goals.length; i++) if (now - goalActivityMs(goals[i]) >= gap) return goals[i];
   return null;
 }
 function readCheckin() { try { return JSON.parse(fGet('bd-checkin') || 'null'); } catch (e) { return null; } }
-// At most one check-in per 7 days. An unanswered one stays until answered, the goal gets activity, or the week passes.
+// At most one check-in per 3/5/7 days (by nudge level). An unanswered one stays until answered, the pick gets activity, or the time passes.
 function pickCheckin(now) {
   now = now != null ? now : bdNow();
   var p = profile || {};
   if (!p.checkins || friendLevel() === 'off') return null;
   var rec = readCheckin();
-  if (rec && now - rec.at < 7 * FRIEND_DAY && now >= rec.at) {
+  if (rec && now - rec.at < checkinIntervalDays() * FRIEND_DAY && now >= rec.at) {
     if (rec.done) return null;
     var ok = friendGoals().indexOf(rec.goal) >= 0 && (p.mutedGoals || []).indexOf(rec.goal) < 0 && goalActivityMs(rec.goal) < rec.at;
     return ok ? rec.goal : null;
@@ -1427,7 +1532,7 @@ function openWhySheet(id) {
   var pick = it.whyGoal || null;
   var div = document.createElement('div');
   div.className = 'cat-sheet why-sheet';
-  var chips = goals.length ? '<div class="why-sub">Ties to one of your goals? (optional)</div><div class="why-chips">' + goals.map(function (g) {
+  var chips = goals.length ? '<div class="why-sub">Part of who you want to be? (optional)</div><div class="why-chips">' + goals.map(function (g) {
     return '<button type="button" class="ob-chip why-chip ' + (pick === g ? 'on' : '') + '" data-goal="' + obEsc(g) + '" aria-pressed="' + (pick === g) + '">' + obEsc(goalShort(g)) + '</button>';
   }).join('') + '</div>' : '';
   div.innerHTML = '<div class="cat-sheet-title">Why does this one matter?</div>' +
@@ -1493,6 +1598,7 @@ function showWeekly(opts) {
     (st.open.length ? '<button type="button" class="secondary" id="fcFocus">Pick 1–3 focus items</button>' : '') +
     '<button type="button" class="secondary" id="fcNotNow">Not now</button></div>');
   if (!c) return;
+  friendAIUpgrade(c, '.fc-title', { mode: 'recap', done: st.done.slice(0, 8).map(function (i) { return i.text; }), open: st.open.length, letGo: st.letGo.length });
   var seen = function () { fSet('bd-weekly-seen', key); };
   c.querySelector('#fcGood').onclick = function () { seen(); hideFriend(); fToast(friendLine('weeklyGood', {}, key)); };
   c.querySelector('#fcNotNow').onclick = c.querySelector('.fc-x').onclick = function () { seen(); hideFriend(); fToast(friendLine('weeklyNotNow', {}, key)); };
@@ -1538,16 +1644,23 @@ function showFocusPicker(key) {
     else fToast(friendLine('weeklyGood', {}, key));
   };
 }
+// opts.ai = the AI's drift-streak answer ({ text, quickStep }): its words replace the scripted line.
 function showCheckin(goal, opts) {
   opts = opts || {};
-  var seed = recapKey() + goal;
+  var seed = recapKey() + goal, ai = opts.ai;
   var c = friendCardShell('checkin', '<div class="fc-kicker">' + friendLine('driftTitle', {}, seed) + '</div>' +
-    '<div class="fc-msg">' + friendLine('drift', { said: goalSaid(goal), missing: goalMissing(goal) }, seed) + friendTail(seed) + '</div>' +
-    '<div class="ob-actions fc-actions fc-stack"><button type="button" id="fcAddFor">Add something for it</button>' +
+    '<div class="fc-msg">' + (ai ? esc(ai.text) : friendLine('drift', { said: goalSaid(goal), missing: goalMissing(goal) }, seed) + friendTail(seed)) + '</div>' +
+    '<div class="ob-actions fc-actions fc-stack">' + (ai && ai.quickStep ? '<button type="button" id="fcQuick">+ Add “' + esc(ai.quickStep) + '”</button>' : '') +
+    '<button type="button" id="fcAddFor">Add something for it</button>' +
+    '<button type="button" class="secondary" id="fcStart">Get started ideas</button>' +
     '<button type="button" class="secondary" id="fcMute">I just don’t log that</button>' +
-    '<button type="button" class="secondary" id="fcGoals">Change my goals</button></div>');
+    '<button type="button" class="secondary" id="fcGoals">Change who I want to be</button></div>');
   if (!c) return;
-  var done = function () { if (!opts.preview) finishCheckin(); hideFriend(); };
+  if (!ai) friendAIUpgrade(c, '.fc-msg', { mode: 'checkin', reason: 'drift', target: goal });
+  var done = function () { if (!opts.preview && !ai) finishCheckin(); hideFriend(); };
+  var q = c.querySelector('#fcQuick');
+  if (q) q.onclick = function () { addItem(String(ai.quickStep), { fromStarter: true, keepInput: true }); q.textContent = 'Added ✓'; q.disabled = true; };
+  c.querySelector('#fcStart').onclick = function () { done(); showStarter(goal); };
   c.querySelector('.fc-x').onclick = done;
   c.querySelector('#fcAddFor').onclick = function () {
     done();
@@ -1586,8 +1699,13 @@ function showBigger(opts) {
     '<div class="fc-title">' + friendLine('biggerTitle', {}, seed) + '</div>' +
     '<div class="fc-msg">' + friendLine('biggerBody', {}, seed) + '</div>' +
     '<div class="ob-field fc-field"><input id="fcBiggerInput" maxlength="80" placeholder="e.g. read more, get the business steady" autocomplete="off"></div>' +
-    '<div class="ob-actions fc-actions"><button type="button" id="fcBiggerSave">Keep me on track</button><button type="button" class="secondary" id="fcBiggerNo">Not now</button></div>');
+    '<div class="ob-actions fc-actions"><button type="button" id="fcBiggerSave">Keep me on track</button><button type="button" class="secondary" id="fcBiggerStart">Get started ideas</button><button type="button" class="secondary" id="fcBiggerNo">Not now</button></div>');
   if (!c) return;
+  friendAIUpgrade(c, '.fc-msg', { mode: 'bigger' });
+  c.querySelector('#fcBiggerStart').onclick = function () {
+    var v = c.querySelector('#fcBiggerInput').value.trim();
+    if (v) showStarter(v); else c.querySelector('#fcBiggerInput').focus();
+  };
   var close = function () { if (!opts.preview) fSet('bd-bigger-done', '1'); hideFriend(); };
   var no = function () { close(); fToast(friendLine('biggerNotNow', {}, seed)); };
   c.querySelector('.fc-x').onclick = no;
@@ -1596,7 +1714,7 @@ function showBigger(opts) {
     var v = c.querySelector('#fcBiggerInput').value.trim();
     if (!v) { c.querySelector('#fcBiggerInput').focus(); return; }
     close();
-    if (opts.preview) { fToast('Preview: this would save “' + v + '” as your goal.'); return; }
+    if (opts.preview) { fToast('Preview: this would save “' + v + '” as who you want to be.'); return; }
     var chip = BECOME_CHOICES.find(function (b) { return b.toLowerCase() === v.toLowerCase(); });
     profile = Object.assign({}, profile || {}, chip ? { become: [chip] } : { becomeText: v }, { checkins: true });
     saveProfile(profile); renderWhy();
@@ -1652,12 +1770,13 @@ function friendSettingsHTML(p) {
   var goals = friendGoalsOf(p);
   return '<div class="set-label">How I talk to you</div>' + voiceStyleHTML('setVoice') +
     '<div class="fc-prev"><button type="button" class="secondary" id="setCompare">Compare personalities</button></div>' +
-    '<div class="set-label">Goal check-ins</div>' +
-    '<label class="fc-toggle"><input type="checkbox" id="setCheckins" ' + (p.checkins ? 'checked' : '') + '> <span>Let me point out when things drift from your goals</span></label>' +
-    '<div class="set-note fc-note">Off unless you turn it on. At most once a week, always a question.' + (goals.length ? '' : ' Add a goal above first.') + ((p.nudge || 'light') === 'off' ? ' Paused while nudges are Off.' : '') + '</div>' +
+    '<div class="set-label">Who you want to be check-ins</div>' +
+    '<label class="fc-toggle"><input type="checkbox" id="setCheckins" ' + (p.checkins ? 'checked' : '') + '> <span>Let me point out when things drift from who you want to be</span></label>' +
+    '<div class="set-note fc-note">Off unless you turn it on. Always a question. Stay on me: every 3 days. Check on me: every 5 days. Light touch: weekly.' + (goals.length ? '' : ' Add who you want to be above first.') + ((p.nudge || 'light') === 'off' ? ' Paused while nudges are Off.' : '') + '</div>' +
     (muted.length ? '<div class="fc-muted">' + muted.map(function (g) {
       return '<div class="fc-muted-row"><span>Not asking about ' + obEsc(goalShort(g)) + '</span><button type="button" class="secondary fc-unmute" data-goal="' + obEsc(g) + '">Ask again</button></div>';
     }).join('') + '</div>' : '') +
+    (goals.length ? '<div class="fc-prev"><button type="button" class="secondary" id="setGetStarted">Get started ideas</button></div>' : '') +
     '<div class="set-label">Weekly recap</div>' +
     '<div class="fc-prev"><button type="button" class="secondary" id="setShowWeekly">See this week’s recap</button>' +
     '<button type="button" class="secondary" id="setPrevCheckin">Preview a check-in</button>' +
@@ -1671,6 +1790,8 @@ function wireFriendSettings(panel) {
     b.onclick = function () { unmuteGoal(b.dataset.goal); var row = b.closest('.fc-muted-row'); if (row) row.remove(); setStatus('I’ll check in about that again'); };
   });
   var showAfter = function (fn) { goFront(); fn(); };
+  var gs = panel.querySelector('#setGetStarted');
+  if (gs) gs.onclick = function () { showStarter(friendGoals()[0]); };
   panel.querySelector('#setShowWeekly').onclick = function () { showAfter(function () { showWeekly({ scroll: true }); }); };
   panel.querySelector('#setPrevCheckin').onclick = function () {
     showAfter(function () { var g = friendGoals()[0] || 'Always learning'; showCheckin(g, { preview: true, scroll: true }); });
@@ -1683,7 +1804,7 @@ function friendAllLines(style, cuss) {
   Object.keys(FRIEND_COPY[style] || {}).forEach(function (t) { if (t !== 'cuss') friendPool(t, style, cuss).forEach(function (l) { out.push(l); }); });
   return out;
 }
-try { window.__friend = { maybeShowFriend: maybeShowFriend, showWeekly: showWeekly, showCheckin: showCheckin, showBigger: showBigger, driftGoal: driftGoal, weeklyDue: weeklyDue, recapKey: recapKey, goalActivityMs: goalActivityMs, friendLine: friendLine, allLines: friendAllLines, copy: function () { return FRIEND_COPY; }, pending: function () { return pendingWhyGoal; } }; } catch (e) {}
+try { window.__friend = { maybeShowFriend: maybeShowFriend, showWeekly: showWeekly, showCheckin: showCheckin, showBigger: showBigger, driftGoal: driftGoal, weeklyDue: weeklyDue, recapKey: recapKey, goalActivityMs: goalActivityMs, friendLine: friendLine, allLines: friendAllLines, copy: function () { return FRIEND_COPY; }, pending: function () { return pendingWhyGoal; }, ai: callFriendAI, starter: showStarter, driftStreak: noteDriftStreak, checkinDays: checkinIntervalDays }; } catch (e) {}
 // ===== end Friend features =====
 // ===== Compare personalities (2026-11-19) =====
 // One app, four voices: type or say something in the normal dump box, it's added to your list ONCE,
@@ -2656,6 +2777,7 @@ function addItem(text, opts) {
   if (parsedDue.due) setStatus('Added · ' + dueLabel(it.due) + ' (tap the tag to change)');
   if (looksLikeTracker) offerTracker({ text });
   else { const h = $('trackHint'); if (h) h.style.display = 'none'; }
+  if (!opts.fromStarter) noteDriftStreak(it.text);
   return it;
 }
 let addKeepsFocus = false;
@@ -2748,22 +2870,7 @@ listEl.addEventListener('click', e => {
   // Done button
   if (t.classList.contains('done') && itemEl) {
     const it = items.find(i => i.id == itemEl.dataset.id);
-    if (!it) return;
-    // v45: a repeating to-do comes back with its next day instead of being finished.
-    if (it.repeat && it.repeat.days && it.repeat.days.length) {
-      const was = it.due, wasText = it.dueText, now = new Date(bdNow());
-      const base = it.due && new Date(it.due) > now ? new Date(it.due) : now;
-      it.due = nextRepeatDay(it.repeat.days, base, false).toISOString();
-      delete it.dueText;
-      save(); render();
-      showVoiceToast('Nice. Next one: ' + dueLabel(it.due, now).replace(/^due /, ''), () => { it.due = was; if (wasText) it.dueText = wasText; save(); render(); });
-      return;
-    }
-    it.ghosted = true;
-    it.finishedAt = new Date(bdNow()).toISOString();
-    it.doneAt = bdNow();
-    clearUnsure(it);
-    save(); render();
+    if (it) markItemDone(it);
     return;
   }
   // Undo finished (uncheck) — only via the button
@@ -3065,6 +3172,23 @@ function nextUnsureDecide(now) {
   const due = items.filter(i => isUnsureDue(i, now)).slice().sort((a, b) => unsureSinceMs(a) - unsureSinceMs(b));
   return due[0] || null;
 }
+// Done from the list or the nudge card. v45: a repeating to-do comes back with its next day instead of being finished.
+function markItemDone(it) {
+  if (it.repeat && it.repeat.days && it.repeat.days.length) {
+    const was = it.due, wasText = it.dueText, now = new Date(bdNow());
+    const base = it.due && new Date(it.due) > now ? new Date(it.due) : now;
+    it.due = nextRepeatDay(it.repeat.days, base, false).toISOString();
+    delete it.dueText;
+    save(); render();
+    showVoiceToast('Nice. Next one: ' + dueLabel(it.due, now).replace(/^due /, ''), () => { it.due = was; if (wasText) it.dueText = wasText; save(); render(); });
+    return;
+  }
+  it.ghosted = true;
+  it.finishedAt = new Date(bdNow()).toISOString();
+  it.doneAt = bdNow();
+  clearUnsure(it);
+  save(); render();
+}
 function clearUnsure(it) {
   if (!it) return;
   it.unsure = false;
@@ -3147,11 +3271,12 @@ function openItemSheet(id) {
   const setDownBtn = !it.ghosted ? `<button type="button" class="secondary" data-act="notdone">Set this down</button>` : '';
   const uncheckBtn = it.ghosted ? `<button type="button" class="secondary" data-act="uncheck">Not done</button>` : '';
   const subBtn = canSub ? `<button type="button" class="secondary" data-act="sub">+ sub</button>` : '';
+  const startBtn = !it.ghosted ? `<button type="button" class="secondary" data-act="starter">Help me start</button>` : '';
   div.innerHTML = `<div class="cat-sheet-title">“${esc(it.text)}”</div>
     <button type="button" class="secondary" data-act="edit">Edit</button>
     <div class="sheet-row"><button type="button" class="secondary" data-act="move">Move to…</button>${subBtn}</div>
     <div class="sheet-row"><button type="button" class="secondary" data-act="due">Due date</button><button type="button" class="secondary" data-act="why">${(it.why || it.whyGoal) ? 'Edit the why' : 'Add a why'}</button></div>
-    ${setDownBtn}${uncheckBtn}
+    ${startBtn}${setDownBtn}${uncheckBtn}
     <button type="button" class="secondary" data-act="close">Close</button>
     <button type="button" class="sheet-delete" data-act="delete">Delete</button>`;
   div.addEventListener('click', ev => {
@@ -3172,6 +3297,7 @@ function openItemSheet(id) {
     else if (act === 'why') openWhySheet(it.id);
     else if (act === 'move') openMoveSheet(it.id);
     else if (act === 'edit') startItemEdit(it);
+    else if (act === 'starter') showStarter(it.text);
   });
   document.body.appendChild(div);
   wireDismiss(div, closeCatSheet);

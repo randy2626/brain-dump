@@ -1,4 +1,4 @@
-// Brain Dump TEST v49 (Dec 17 2026)
+// Brain Dump TEST v50 (Dec 17 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -1587,10 +1587,10 @@ render();
       '<p class="nb-sec-lead">A new notebook starts simple: the dump box, your list, and pages. Everything else is here if you want it, and each one can be turned off again.</p>';
     html += sw("looks", "Looks picker", "Try Playful, Calm, or Bold. Off, the notebook stays Warm — yellow paper and handwriting.");
     html += sw("friend", "Friend & nudges", "A short, friendly note now and then about what’s actually on your list. Off, the notebook stays quiet.");
-    html += sw("checkins", "Goal check-ins", "About once a week, a question if a goal you named has gone quiet. Off unless you turn it on.");
+    html += sw("checkins", "Who you want to be check-ins", "A question if something you said you want to be has gone quiet: every 3 days on Stay on me, every 5 days on Check on me, weekly on Light touch. Off unless you turn it on.");
     html += sw("weekly", "Weekly recap", "A Sunday note about what you finished, in your friend’s voice.");
     html += sw("trackers", "Trackers", "Little counters for habits, like “4 walks this week.” Tap a card to check one off.");
-    html += sw("goals", "About you & goals", "Optional. Your friend uses this to make notes more personal, like reminding you about the gym if you said Healthier.");
+    html += sw("goals", "Who you want to be", "Optional. Your friend uses this to make notes more personal, like reminding you about the gym if you said Healthier.");
     html += "</section>";
     extrasBox.innerHTML = html;
     wireExtraSwitches(extrasBox);
@@ -1668,7 +1668,7 @@ render();
       if ($("nbClearWhy")) $("nbClearWhy").onclick = function () {
         if ($("setClear")) $("setClear").click();
         else if (typeof askSheet === "function") {
-          askSheet({ title: "Clear your why?", body: "This forgets the goals and ‘what matters’ you wrote. You can set them up again any time.", ok: "Clear", cancel: "Keep them", danger: true }).then(function (yes) {
+          askSheet({ title: "Clear your why?", body: "This forgets who you want to be and ‘what matters’ you wrote. You can set them up again any time.", ok: "Clear", cancel: "Keep them", danger: true }).then(function (yes) {
             if (!yes) return;
             try {
               profile = { skipped: true };
@@ -1859,9 +1859,7 @@ render();
     nbPage = FRONT;
     document.documentElement.setAttribute("data-nb-page", nbPage);
     try { currentCat = currentCat || ""; } catch (e) {}
-    try { if (typeof hideNudge === "function") hideNudge(); } catch (e) {}
-    try { if (typeof hideFriend === "function") hideFriend(); } catch (e) {}
-    nbApplyExtras();
+    nbApplyExtras(); // hides the nudge / friend cards when Friend is off; otherwise the daily card from load stays
     if (typeof renderWhy === "function") renderWhy();
     if (typeof renderWelcome === "function") renderWelcome();
     if (typeof render === "function") render();
