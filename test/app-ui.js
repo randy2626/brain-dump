@@ -1,4 +1,4 @@
-// Brain Dump TEST v50 (Dec 17 2026)
+// Brain Dump TEST v51 (Dec 21 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -1630,8 +1630,9 @@ render();
           '<label class="nb-switch"><input type="checkbox" id="nbMissed" aria-label="Help us test voice"' + (window.BDMissed.isOn() ? " checked" : "") + '><span></span></label></div>' : "") +
         '<div class="nb-actions"><button type="button" class="secondary" id="nbFeedback">Send feedback</button></div>' +
         "</section>";
+      if (typeof syncPushSettingsHtml === "function") moreHtml += syncPushSettingsHtml();
       moreHtml += '<section class="nb-sec"><h2>Data</h2>' +
-        '<p class="nb-sec-lead">During the trial, notes aren’t copied between your phones and computers yet.</p>' +
+        '<p class="nb-sec-lead">During the trial, notes aren’t copied between your phones and computers yet — unless you turn on sync above.</p>' +
         '<div class="nb-actions">' +
         '<button type="button" id="nbImport">Restore from a backup</button>' +
         '<button type="button" class="secondary" id="nbExport">Download backup (JSON)</button>' +
@@ -1653,6 +1654,7 @@ render();
           try { localStorage.setItem("bd-voice-pause", pause.value); } catch (e) {}
         };
       }
+      if (typeof wireSyncPushSettings === "function") wireSyncPushSettings(nbRenderSettings);
       if ($("nbExport")) $("nbExport").onclick = function () { if (typeof exportJSONBackup === "function") exportJSONBackup(); else if ($("exportBtn")) $("exportBtn").click(); };
       if ($("nbExportText")) $("nbExportText").onclick = function () { if (typeof exportPlainText === "function") exportPlainText(); };
       if ($("nbImport")) $("nbImport").onclick = function () { var inp = $("importFile"); if (inp) inp.click(); };

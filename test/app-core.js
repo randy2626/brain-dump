@@ -1,4 +1,4 @@
-// Brain Dump TEST v50 (Dec 17 2026)
+// Brain Dump TEST v51 (Dec 21 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v51';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -211,11 +211,13 @@ function applyRename(oldName, newName) {
 }
 
 function save() {
+  stampItems();
   localStorage.setItem('bd-items', JSON.stringify(items));
   localStorage.setItem('bd-cats', JSON.stringify(categories));
   localStorage.setItem('bd-current', currentCat);
   localStorage.setItem('bd-finish', finishMode);
   localStorage.setItem('bd-collapsed', JSON.stringify(collapsed));
+  syncSoon(); pushSoon();
 }
 function setStatus(msg) { micStatus.textContent = msg || ''; }
 
@@ -502,7 +504,7 @@ function matchesSearch(it, q) {
 const TRACKER_KEY = 'bd-trackers';
 let trackers = JSON.parse(localStorage.getItem(TRACKER_KEY) || '[]');
 const TRACK_WORD_NUMS = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30};
-function saveTrackers() { localStorage.setItem(TRACKER_KEY, JSON.stringify(trackers)); }
+function saveTrackers(t) { if (t) t.updatedAt = Date.now(); localStorage.setItem(TRACKER_KEY, JSON.stringify(trackers)); }
 function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 function periodKey(period, now) {
   const d = startOfDay(now || new Date());
@@ -548,7 +550,7 @@ function rolloverTrackers(now) {
 }
 function addTracker(label, target, period) {
   const t = { id: Date.now() + Math.random(), label, target: Math.max(1, Math.min(500, +target || 1)), period, count: 0, periodKey: periodKey(period), created: Date.now() };
-  trackers.push(t); saveTrackers(); renderTrackers();
+  trackers.push(t); saveTrackers(t); renderTrackers();
   return t;
 }
 const PERIOD_WORD = { day: 'today', week: 'this week', month: 'this month' };
@@ -602,8 +604,8 @@ function initTrackers() {
     if (!b) return;
     const t = trackers.find(x => x.id == b.dataset.tid);
     if (!t) return;
-    if (b.classList.contains('tracker-tap')) { t.count += 1; t.lastTapAt = bdNow(); saveTrackers(); renderTrackers(); }
-    else if (b.classList.contains('tracker-minus')) { t.count = Math.max(0, t.count - 1); saveTrackers(); renderTrackers(); }
+    if (b.classList.contains('tracker-tap')) { t.count += 1; t.lastTapAt = bdNow(); saveTrackers(t); renderTrackers(); }
+    else if (b.classList.contains('tracker-minus')) { t.count = Math.max(0, t.count - 1); saveTrackers(t); renderTrackers(); }
     else if (b.classList.contains('tracker-del')) {
       askSheet({ title: 'Remove the “' + t.label + '” tracker?', ok: 'Remove', cancel: 'Keep it', danger: true }).then(yes => {
         if (yes) { trackers = trackers.filter(x => x !== t); saveTrackers(); renderTrackers(); }
@@ -3276,7 +3278,7 @@ function openItemSheet(id) {
     <button type="button" class="secondary" data-act="edit">Edit</button>
     <div class="sheet-row"><button type="button" class="secondary" data-act="move">Move to…</button>${subBtn}</div>
     <div class="sheet-row"><button type="button" class="secondary" data-act="due">Due date</button><button type="button" class="secondary" data-act="why">${(it.why || it.whyGoal) ? 'Edit the why' : 'Add a why'}</button></div>
-    ${startBtn}${setDownBtn}${uncheckBtn}
+    ${(startBtn || setDownBtn) ? `<div class="sheet-row">${startBtn}${setDownBtn}</div>` : ''}${uncheckBtn}
     <button type="button" class="secondary" data-act="close">Close</button>
     <button type="button" class="sheet-delete" data-act="delete">Delete</button>`;
   div.addEventListener('click', ev => {
@@ -5510,3 +5512,221 @@ function handleVoiceInner(raw) {
 }
 
 
+
+// ---- v51 Cloud Sync: local-first. This device always saves first; the vault is a copy. Offline never throws. ----
+const SYNC_URL = 'https://app.highcaliberiowa.com/bd-sync', PUSH_URL = 'https://app.highcaliberiowa.com/bd-push';
+// var, not let: save() can run before this line during startup.
+var syncApplying = false, syncTimer = null, syncQueue = Promise.resolve(), syncMsg = '', itemSigs;
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+function jsonOr(s, d) { try { return JSON.parse(s) || d; } catch (e) { return d; } }
+// Stamp updatedAt on any item that is new or changed since the last save.
+function stampItems() {
+  const next = {}, prev = itemSigs || {};
+  items.forEach(it => {
+    const { selected, updatedAt, ...rest } = it, sig = JSON.stringify(rest);
+    if (prev[it.id] !== undefined && prev[it.id] !== sig && !syncApplying) it.updatedAt = Date.now();
+    else if (prev[it.id] === undefined && !it.updatedAt) it.updatedAt = it.createdAt || Date.now();
+    next[it.id] = sig;
+  });
+  itemSigs = next;
+}
+function syncSnapshot() {
+  return { items: items.map(({ selected, ...rest }) => rest), categories, currentCat, collapsed, profile: loadProfile(), trackers,
+    extras: jsonOr(lsGet('bd-extras'), null), voiceStyle: lsGet('bd-voice-style'), voiceCuss: lsGet('bd-voice-cuss') };
+}
+function itemStamp(i) { return Math.max(...['updatedAt', 'finishedAt', 'doneAt', 'deletedAt', 'createdAt'].map(k => Number(i[k]) || Date.parse(i[k]) || 0)); }
+function mergeById(a, b, key, stamp) {
+  const out = (a || []).slice(), at = new Map(out.map((x, n) => [String(x[key]), n]));
+  (b || []).forEach(x => {
+    const n = at.get(String(x[key]));
+    if (n === undefined) { at.set(String(x[key]), out.length); out.push(x); }
+    else if (stamp(x) > stamp(out[n])) out[n] = x;
+  });
+  return out;
+}
+// Deterministic and loss-free: everything from both sides survives; on a clash the newer copy wins (ties keep local).
+function mergeSyncSnapshot(localSnap, remoteSnap) {
+  const l = localSnap || {}, r = remoteSnap || {}, lp = l.profile, rp = r.profile;
+  return {
+    items: mergeById(l.items, r.items, 'id', itemStamp),
+    categories: mergeById(l.categories, r.categories, 'name', () => 0),
+    currentCat: l.currentCat != null ? l.currentCat : (r.currentCat || ''),
+    collapsed: Object.assign({}, r.collapsed, l.collapsed),
+    profile: (lp && rp) ? ((rp.updatedAt || 0) > (lp.updatedAt || 0) ? rp : lp) : (lp || rp || null),
+    trackers: mergeById(l.trackers, r.trackers, 'id', t => t.updatedAt || 0),
+    extras: (l.extras || r.extras) ? Object.assign({}, r.extras, l.extras) : null,
+    voiceStyle: l.voiceStyle || r.voiceStyle || null,
+    voiceCuss: l.voiceCuss || r.voiceCuss || null
+  };
+}
+function applySyncSnapshot(s) {
+  syncApplying = true;
+  try {
+    items = s.items || []; categories = s.categories || []; currentCat = s.currentCat || ''; collapsed = s.collapsed || {};
+    if (s.profile) { profile = s.profile; lsSet(PROFILE_KEY, JSON.stringify(s.profile)); }
+    trackers = s.trackers || []; saveTrackers();
+    lsSet('bd-voice-style', s.voiceStyle); lsSet('bd-voice-cuss', s.voiceCuss);
+    save();
+    if (s.extras && window.__bdNotebook) window.__bdNotebook.setExtras(s.extras);
+    else { lsSet('bd-extras', s.extras ? JSON.stringify(s.extras) : null); render(); renderTrackers(); }
+  } finally { syncApplying = false; }
+}
+function syncSay(msg) { syncMsg = msg; const el = $('nbSyncStatus'); if (el) el.textContent = msg; }
+function syncFetch(path, opts) {
+  const o = opts || {}, headers = { 'X-BD-Client-Id': friendClientId(), 'X-BD-Sync-Key': o.key || lsGet('bd-sync-key') || '' };
+  if (o.body) headers['Content-Type'] = 'application/json';
+  return fetch(SYNC_URL + path, { method: o.body ? 'POST' : 'GET', headers, body: o.body && JSON.stringify(o.body) })
+    .then(res => res.json().catch(() => ({})).then(j => Object.assign({ status: res.status }, j)));
+}
+function syncDone(rev) { lsSet('bd-sync-rev', String(rev || 0)); lsSet('bd-sync-last', new Date().toISOString()); syncSay('Synced just now'); }
+function syncOffline() { syncSay('Offline — saved on this device'); }
+// One sync at a time; each step pulls (or is told of) the server copy, merges, applies, and pushes the merge.
+function syncRun(fn) { syncQueue = syncQueue.then(fn).catch(e => e instanceof TypeError && /fetch|network|load/i.test(e.message) ? syncOffline() : syncSay('Sync hit a snag — saved on this device')); return syncQueue; }
+function syncPushNow(retry) {
+  if (!lsGet('bd-sync-key')) return Promise.resolve();
+  return syncFetch('/push', { body: { baseRev: Number(lsGet('bd-sync-rev')) || 0, snapshot: syncSnapshot() } }).then(j => {
+    if (j.status === 409 && j.snapshot && retry !== false) {
+      applySyncSnapshot(mergeSyncSnapshot(syncSnapshot(), j.snapshot)); lsSet('bd-sync-rev', String(j.rev || 0));
+      return syncPushNow(false);
+    }
+    if (j.ok) syncDone(j.rev); else syncSay('Couldn’t reach sync — saved on this device');
+  });
+}
+function syncNow() {
+  if (!lsGet('bd-sync-key') || (typeof navigator !== 'undefined' && navigator.onLine === false)) { if (lsGet('bd-sync-key')) syncOffline(); return Promise.resolve(); }
+  return syncRun(() => syncFetch('/pull').then(j => {
+    if (!j.ok) { syncSay(j.status === 404 ? 'That sync code wasn’t found.' : 'Couldn’t reach sync — saved on this device'); return; }
+    const merged = mergeSyncSnapshot(syncSnapshot(), j.snapshot || {});
+    applySyncSnapshot(merged); lsSet('bd-sync-rev', String(j.rev || 0));
+    const r = j.snapshot || {};
+    if (JSON.stringify(mergeSyncSnapshot(r, merged)) !== JSON.stringify(mergeSyncSnapshot(r, r))) return syncPushNow();
+    syncDone(j.rev);
+  }));
+}
+function syncSoon() {
+  if (syncApplying || !lsGet('bd-sync-key')) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => { if (navigator.onLine === false) syncOffline(); else syncRun(() => syncPushNow()); }, 1500);
+}
+function syncCreate() {
+  syncSay('Turning on sync…');
+  return syncRun(() => syncFetch('/create', { body: { snapshot: syncSnapshot() } }).then(j => {
+    if (!j.ok || !j.key) { syncSay('Couldn’t turn on sync right now — try again in a bit.'); return; }
+    lsSet('bd-sync-key', j.key); syncDone(j.rev);
+  }));
+}
+function syncConnect(code) {
+  const key = String(code || '').trim().toUpperCase();
+  if (!/^BD-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(key)) { syncSay('That code doesn’t look right. It starts with BD-.'); return Promise.resolve(); }
+  syncSay('Connecting…');
+  return syncRun(() => syncFetch('/pull', { key }).then(j => {
+    if (!j.ok) { syncSay(j.status === 404 ? 'That sync code wasn’t found.' : 'Couldn’t reach sync — try again in a bit.'); return; }
+    const hadItems = items.length > 0;
+    lsSet('bd-sync-key', key); lsSet('bd-sync-rev', String(j.rev || 0));
+    applySyncSnapshot(mergeSyncSnapshot(syncSnapshot(), j.snapshot || {}));
+    return hadItems ? syncPushNow() : syncDone(j.rev);
+  }));
+}
+function syncDisconnect() { ['bd-sync-key', 'bd-sync-rev', 'bd-sync-last'].forEach(k => lsSet(k, null)); syncMsg = ''; }
+window.addEventListener('online', syncNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+stampItems();
+setTimeout(syncNow, 0);
+
+// ---- v51 Lock-screen notifications (Web Push). Unsupported or blocked = clear words, never an error. ----
+var pushTimer = null;
+function pushPrefs() { return Object.assign({ on: false, due: true, morning: true, night: true, dueHour: 9, morningHour: 8, nightHour: 20 }, jsonOr(lsGet('bd-push-prefs'), {})); }
+function setPushPrefs(p) { lsSet('bd-push-prefs', JSON.stringify(p)); }
+function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+function pushSay(msg) { const el = $('nbPushStatus'); if (el) el.textContent = msg; }
+function pushSummary() {
+  const now = new Date(bdNow()), due = items.filter(i => !i.deleted && !i.ghosted && !i.letGo && i.due && dayDiff(i.due, now) <= 0);
+  return { dueCount: due.length, overdueCount: due.filter(i => dayDiff(i.due, now) < 0).length, topDue: due.slice(0, 3).map(i => i.text) };
+}
+function pushPost(path, body) {
+  // Plain-text JSON keeps this a simple request (no preflight).
+  return fetch(PUSH_URL + path, { method: 'POST', body: JSON.stringify(Object.assign({ clientId: friendClientId() }, body)) })
+    .then(r => r.json().catch(() => ({})));
+}
+function pushSub() {
+  if (!pushSupported()) return Promise.resolve(null);
+  return navigator.serviceWorker.getRegistration().then(reg => reg ? reg.pushManager.getSubscription().then(sub => ({ reg, sub })) : null);
+}
+function pushSend(sub) {
+  let tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
+  return pushPost('/subscribe', { subscription: sub.toJSON(), tz, prefs: pushPrefs(), summary: pushSummary() });
+}
+function pushSoon() {
+  if (!pushPrefs().on) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => pushSub().then(s => s && s.sub && pushSend(s.sub)).catch(() => {}), 2000);
+}
+function vapidBytes(b64) {
+  const raw = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+function pushEnable() {
+  if (!pushSupported()) { pushSay('This browser can’t show lock-screen notifications.'); return Promise.resolve(false); }
+  pushSay('Turning on…');
+  return Notification.requestPermission().then(perm => {
+    if (perm !== 'granted') { pushSay('Notifications are blocked. You can allow them in your phone’s settings.'); return false; }
+    return Promise.all([fetch(PUSH_URL + '/vapid-public-key').then(r => r.json()), pushSub()]).then(([k, s]) => {
+      if (!s) { pushSay('Open Brain Dump from your Home Screen, then try again.'); return false; }
+      return (s.sub ? Promise.resolve(s.sub) : s.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidBytes(k.publicKey) }))
+        .then(sub => { setPushPrefs(Object.assign(pushPrefs(), { on: true })); return pushSend(sub); })
+        .then(() => { pushSay('On. Notifications will show on your lock screen.'); return true; });
+    });
+  }).catch(() => { pushSay('Couldn’t turn on notifications right now — try again in a bit.'); return false; });
+}
+function pushDisable() {
+  setPushPrefs(Object.assign(pushPrefs(), { on: false }));
+  return pushSub().then(s => s && s.sub && s.sub.unsubscribe().then(() => pushPost('/unsubscribe', { endpoint: s.sub.endpoint })))
+    .then(() => { pushSay('Off.'); return true; }).catch(() => { pushSay('Off on this device.'); return true; });
+}
+
+// ---- v51 Settings sections for sync + notifications (rendered by nbRenderSettings in app-ui.js). ----
+function syncPushSettingsHtml() {
+  const key = lsGet('bd-sync-key'), last = lsGet('bd-sync-last'), p = pushPrefs();
+  const status = syncMsg || (key ? (last ? 'Last synced ' + new Date(last).toLocaleString() : 'Linked') : 'Off. Your notes stay on this device.');
+  const sw = (id, name, help, on) => `<div class="nb-switch-row"><div class="nb-switch-text"><div class="nb-switch-name">${name}</div><p class="nb-switch-help">${help}</p></div>` +
+    `<label class="nb-switch"><input type="checkbox" id="${id}" aria-label="${name}"${on ? ' checked' : ''}><span></span></label></div>`;
+  return `<section class="nb-sec" id="nbSyncSec"><h2>Sync across devices</h2>
+    <p class="nb-sec-lead">Keep the same notebook on your phone and computer. Everything still saves on this device first.</p>
+    <p class="nb-quiet" id="nbSyncStatus">${esc(status)}</p>` + (key
+    ? `<p class="nb-sync-code">Your sync code: <strong id="nbSyncCode">${esc(key)}</strong></p>
+    <div class="nb-actions"><button type="button" class="secondary" id="nbSyncCopy">Copy code</button><button type="button" class="secondary" id="nbSyncNow">Sync now</button><button type="button" class="secondary" id="nbSyncDisconnect">Disconnect</button></div>
+    <p class="nb-quiet">Type this code on your other phone or computer under “Link another device.”</p>`
+    : `<div class="nb-actions"><button type="button" id="nbSyncCreate">Turn on sync</button></div>
+    <div class="nb-field"><label for="nbSyncInput">Link another device</label><input type="text" id="nbSyncInput" placeholder="BD-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters"></div>
+    <div class="nb-actions"><button type="button" class="secondary" id="nbSyncConnect">Connect</button></div>`) +
+    `</section><section class="nb-sec" id="nbPushSec"><h2>Phone notifications</h2>
+    <p class="nb-sec-lead">Little notes on your lock screen, even when Brain Dump is closed.</p>
+    <div class="nb-actions"><button type="button" id="nbPushEnable">${p.on ? 'Turn off notifications' : 'Turn on notifications'}</button></div>
+    <p class="nb-quiet" id="nbPushStatus">${pushSupported() ? (p.on ? 'On.' : 'Off.') : 'This browser can’t show lock-screen notifications.'}</p>` +
+    sw('nbPushDue', 'Due today reminders', 'At 9 AM, what’s due today or late.', p.due) +
+    sw('nbPushMorning', 'Morning check-in', '“What we got today?” at 8 AM.', p.morning) +
+    sw('nbPushNight', 'Night check-in', '“What do you got tomorrow?” at 8 PM.', p.night) +
+    `<div class="nb-actions"><button type="button" class="secondary" id="nbPushTest">Send test notification</button></div>
+    <p class="nb-quiet" id="nbPushIosHint">On iPhone, add Brain Dump to your Home Screen first so lock-screen notifications can work.</p></section>`;
+}
+function wireSyncPushSettings(rerender) {
+  const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+  on('nbSyncCreate', () => syncCreate().then(rerender));
+  on('nbSyncConnect', () => syncConnect(($('nbSyncInput') || {}).value).then(rerender));
+  on('nbSyncNow', () => { if (navigator.onLine === false) syncOffline(); else { syncSay('Syncing…'); syncNow(); } });
+  on('nbSyncCopy', () => {
+    const k = lsGet('bd-sync-key') || '';
+    Promise.resolve().then(() => navigator.clipboard.writeText(k)).then(() => syncSay('Code copied.'), () => syncSay('Your code: ' + k));
+  });
+  on('nbSyncDisconnect', () => { syncDisconnect(); rerender(); syncSay('Sync is off. Your notes stay on this device.'); });
+  on('nbPushEnable', () => (pushPrefs().on ? pushDisable() : pushEnable()).then(() => { const b = $('nbPushEnable'); if (b) b.textContent = pushPrefs().on ? 'Turn off notifications' : 'Turn on notifications'; }));
+  on('nbPushTest', () => {
+    if (!pushPrefs().on) { pushSay('Turn on notifications first.'); return; }
+    pushPost('/test', {}).then(j => pushSay(j.ok ? 'Test sent — check your lock screen.' : 'Couldn’t send a test right now.'), () => pushSay('Couldn’t send a test right now.'));
+  });
+  [['nbPushDue', 'due'], ['nbPushMorning', 'morning'], ['nbPushNight', 'night']].forEach(([id, k]) => {
+    const el = $(id); if (el) el.onchange = () => { setPushPrefs(Object.assign(pushPrefs(), { [k]: el.checked })); pushSoon(); };
+  });
+}

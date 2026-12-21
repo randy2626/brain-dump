@@ -1,5 +1,5 @@
-// Brain Dump TEST v50 (Dec 17 2026)
-const CACHE_NAME = 'brain-dump-test-v50';
+// Brain Dump TEST v51 (Dec 21 2026)
+const CACHE_NAME = 'brain-dump-test-v51'; // replaces brain-dump-test-v50; activate deletes old caches
 const SHELL = [
   './',
   './index.html',
@@ -69,4 +69,23 @@ self.addEventListener('fetch', event => {
       });
     })
   );
+});
+
+// v51: lock-screen notifications from bd-push.
+self.addEventListener('push', event => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(d.title || 'Brain Dump', {
+    body: d.body || '', tag: d.tag || 'brain-dump', icon: './icon-192.png', badge: './icon-192.png', data: { url: d.url || './' }
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || './', self.registration.scope).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const win = list.find(c => c.url.startsWith(self.registration.scope));
+    if (win) return win.focus().then(w => (w && target !== w.url && 'navigate' in w) ? w.navigate(target) : w);
+    return self.clients.openWindow(target);
+  }));
 });

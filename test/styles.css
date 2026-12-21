@@ -2954,3 +2954,8 @@ html[data-theme="warm"] .howto-welcome button.footer-link {
 .fc-step button, .nudge-row button { min-height: 40px; padding: 4px 12px; }
 .nudge-list { margin: 8px 0 4px; }
 .nudge-late { font-size: 12px; padding: 1px 6px; border-radius: 8px; background: rgba(181, 82, 42, 0.12); color: #b5522a; }
+
+/* v51: sync code + notifications in Settings */
+.nb-sync-code { margin: 8px 0 0; }
+#nbSyncCode { font-family: ui-monospace, Menlo, monospace; letter-spacing: 0.04em; user-select: all; }
+#nbSyncInput { width: 100%; box-sizing: border-box; text-transform: uppercase; }
