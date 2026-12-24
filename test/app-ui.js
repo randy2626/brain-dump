@@ -694,7 +694,7 @@ render();
       const streak = t.streak ? ` ${t.streak}d` : '';
       const name = t.label;
       return `<span class="strip-bit${done ? ' done' : ''}"><strong>${esc(name)}</strong> ${t.count}/${t.target}${streak}</span>`;
-    }).join('<span class="strip-dot">·</span>');
+    }).join('<span class="strip-dot">, </span>');
   }
 
   const _renderTrackers = renderTrackers;
@@ -708,10 +708,10 @@ render();
       if (!sub) return;
       const done = t.count >= t.target;
       const bits = [];
-      bits.push(done ? ('Done ' + PERIOD_WORD[t.period] + ' 🎉') : PERIOD_WORD[t.period]);
+      bits.push(done ? ('Done ' + PERIOD_WORD[t.period]) : PERIOD_WORD[t.period]);
       if (t.streak) bits.push('<span class="tracker-streak">' + t.streak + '-day streak</span>');
       if (!done) bits.push(daysLeftText(t.period));
-      sub.innerHTML = bits.join(' · ');
+      sub.innerHTML = bits.join(', ');
     });
     updateStrip();
   };
@@ -898,7 +898,7 @@ render();
       const d = now.toLocaleDateString('en-US', { day: 'numeric' });
       let t = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
       t = t.replace(/\u202f/g, ' ').replace(/\s+/g, ' ').trim();
-      el.textContent = day + ', ' + mon + ' ' + d + ' · ' + t;
+      el.textContent = day + ', ' + mon + ' ' + d + ', ' + t;
     } catch (e) {}
   }
   window.__bdUpdatePageWhen = fmt;
@@ -1099,7 +1099,7 @@ render();
       var on = (jumpId || id) === nbPage || (id === FRONT && nbPage === FRONT) || (id === SETTINGS && nbPage === SETTINGS);
       var pip = color
         ? '<span class="nb-pip" style="background:' + color + ';"></span>'
-        : '<span class="nb-pip" style="background:#f4ead8;box-shadow:0 0 0 1px rgba(90,60,20,0.28);"></span>';
+        : '<span class="nb-pip" style="background:#e9e6df;box-shadow:0 0 0 1px rgba(90,60,20,0.28);"></span>';
       var cnt = (count == null) ? "" : '<span class="nb-toc-count">' + count + "</span>";
       return '<li><button type="button" class="' + (on ? "is-on " : "") + (sub ? "is-sub" : "") + '" data-jump="' + escAttr(jumpId || id) + '">' +
         pip + '<span class="nb-toc-name">' + escHtml(name) + "</span>" + cnt + "</button></li>";
@@ -1256,7 +1256,7 @@ render();
     var r = paperRect();
     placeGhost(ghost, r);
     var bodyStyle = getComputedStyle(document.body);
-    ghost.style.background = bodyStyle.backgroundColor || "#f4ead8";
+    ghost.style.background = bodyStyle.backgroundColor || "#e9e6df";
     ghost.style.backgroundImage = bodyStyle.backgroundImage;
     ghost.style.backgroundSize = bodyStyle.backgroundSize;
     ghost.style.backgroundPosition = bodyStyle.backgroundPosition;
@@ -1585,9 +1585,9 @@ render();
       '<div class="nb-actions"><button type="button" class="secondary" id="nbHowTo">How to use Brain Dump</button></div></section>';
     html += '<section class="nb-sec"><h2>What’s in your notebook</h2>' +
       '<p class="nb-sec-lead">A new notebook starts simple: the dump box, your list, and pages. Everything else is here if you want it, and each one can be turned off again.</p>';
-    html += sw("looks", "Looks picker", "Try Playful, Calm, or Bold. Off, the notebook stays Warm — yellow paper and handwriting.");
-    html += sw("friend", "Friend & nudges", "A short, friendly note now and then about what’s actually on your list. Off, the notebook stays quiet.");
-    html += sw("checkins", "Who you want to be check-ins", "A question if something you said you want to be has gone quiet: every 3 days on Stay on me, every 5 days on Check on me, weekly on Light touch. Off unless you turn it on.");
+    html += sw("looks", "Looks picker", "Try Playful, Calm, or Bold. Off, the notebook stays Warm: paper, ink and handwriting.");
+    html += sw("friend", "Friend & nudges", "A short, friendly note now and then about what’s actually on your list. Off, the notebook says nothing.");
+    html += sw("checkins", "Who you want to be check-ins", "A question if something you said you want to be hasn’t come up in a while: every 3 days on Stay on me, every 5 days on Check on me, weekly on Light touch. Off unless you turn it on.");
     html += sw("weekly", "Weekly recap", "A Sunday note about what you finished, in your friend’s voice.");
     html += sw("trackers", "Trackers", "Little counters for habits, like “4 walks this week.” Tap a card to check one off.");
     html += sw("goals", "Who you want to be", "Optional. Your friend uses this to make notes more personal, like reminding you about the gym if you said Healthier.");

@@ -1,4 +1,4 @@
-// Brain Dump TEST v51 (Dec 21 2026)
+// Brain Dump TEST v51 (Dec 22 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -504,7 +504,7 @@ function matchesSearch(it, q) {
 const TRACKER_KEY = 'bd-trackers';
 let trackers = JSON.parse(localStorage.getItem(TRACKER_KEY) || '[]');
 const TRACK_WORD_NUMS = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30};
-function saveTrackers(t) { if (t) t.updatedAt = Date.now(); localStorage.setItem(TRACKER_KEY, JSON.stringify(trackers)); }
+function saveTrackers(t) { if (t) t.updatedAt = Date.now(); localStorage.setItem(TRACKER_KEY, JSON.stringify(trackers)); syncSoon(); }
 function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 function periodKey(period, now) {
   const d = startOfDay(now || new Date());
@@ -568,7 +568,7 @@ function renderTrackers() {
         <span class="tracker-label">${esc(t.label)}</span>
         <span class="tracker-count">${t.count}/${t.target}</span>
         <span class="tracker-bar"><span style="width:${pct}%"></span></span>
-        <span class="tracker-sub">${done ? 'Done ' + PERIOD_WORD[t.period] + ' 🎉' : PERIOD_WORD[t.period]} · ${daysLeftText(t.period)}</span>
+        <span class="tracker-sub">${done ? 'Done ' + PERIOD_WORD[t.period] : PERIOD_WORD[t.period]}, ${daysLeftText(t.period)}</span>
       </button>
       <button type="button" class="tracker-minus secondary" data-tid="${t.id}" title="Undo one">−</button>
       <button type="button" class="tracker-del secondary" data-tid="${t.id}" title="Remove tracker">✕</button>
@@ -608,7 +608,7 @@ function initTrackers() {
     else if (b.classList.contains('tracker-minus')) { t.count = Math.max(0, t.count - 1); saveTrackers(t); renderTrackers(); }
     else if (b.classList.contains('tracker-del')) {
       askSheet({ title: 'Remove the “' + t.label + '” tracker?', ok: 'Remove', cancel: 'Keep it', danger: true }).then(yes => {
-        if (yes) { trackers = trackers.filter(x => x !== t); saveTrackers(); renderTrackers(); }
+        if (yes) { trackers = trackers.filter(x => String(x.id) !== String(t.id)); markGone('trackers', t.id); saveTrackers(); renderTrackers(); }
       });
     }
   });
@@ -638,14 +638,14 @@ const NUDGE_LEVELS = [
 ];
 const THEME_KEY = 'bd-theme';
 const LOOKS = [
-  { id: 'warm', name: 'Warm', desc: 'A paper journal you want to write in', swatch: 'linear-gradient(90deg,#f4ead8,#e8b86d,#b5522a)' },
+  { id: 'warm', name: 'Warm', desc: 'A paper journal you want to write in', swatch: 'linear-gradient(90deg,#e9e6df,#c9c2b6,#a2401c)' },
   { id: 'playful', name: 'Playful', desc: 'Soft cards, a little celebration', swatch: 'linear-gradient(90deg,#ff7eab,#b388ff,#5aa8ff)' },
   { id: 'calm', name: 'Calm', desc: 'Quiet dark, with a listening glow', swatch: 'linear-gradient(90deg,#0c1018,#5eead4,#07080d)' },
   { id: 'bold', name: 'Bold', desc: 'Big type, built for a quick glance', swatch: 'linear-gradient(90deg,#12110e,#f5c518,#1c1a15)' }
 ];
 const THEME_META = {
   warm: {
-    color: '#f4ead8',
+    color: '#e9e6df',
     subtitle: "A little notebook for whatever's rattling around.",
     catPh: 'New page name',
     itemPh: "What's rattling around up there?",
@@ -736,7 +736,7 @@ function whyText(p) {
   if (!p) return '';
   const parts = [...(p.become || [])];
   if (p.becomeText) parts.push(p.becomeText);
-  return parts.map(s => s.trim()).filter(Boolean).join(' · ');
+  return parts.map(s => s.trim()).filter(Boolean).join(', ');
 }
 function renderWhy() {
   const el = $('whyLine');
@@ -858,7 +858,7 @@ function renderWelcome(step) {
       saveProfile(profile);
       renderWhy();
       const w = whyText(profile);
-      card.innerHTML = `<div class="ob-dots">${[1,2,3,4,5].map(() => '<span class="on"></span>').join('')}</div><div class="ob-title">Got it ✨</div>
+      card.innerHTML = `<div class="ob-dots">${[1,2,3,4,5].map(() => '<span class="on"></span>').join('')}</div><div class="ob-title">Got it</div>
         <div class="ob-sub">${w ? 'I’ll keep “' + obEsc(w) + '” in mind.' : 'All set.'} Now get it out of your head.</div>
         <div class="set-label ob-voice-label">Last one (optional): how should I talk to you?</div>
         <div class="ob-sub ob-voice-sub">Real is the default: straight talk, a little annoying, always on your side (clean unless you turn cussing on). Tap another to hear how it sounds. You can change it anytime in Settings.</div>
@@ -990,7 +990,7 @@ function maybeShowNudge() {
     else { setItemDue(it, 1); save(); render(); }
   };
   const overdue = dueNow.filter(i => dayDiff(i.due, now) < 0).length;
-  friendAIUpgrade(card, '.ob-sub', { mode: 'nudge', dueToday: dueNow.length - overdue, overdue, trackersBehind: shortTrackers.length });
+  friendAIUpgrade(card, '.ob-sub', { mode: 'nudge', dueTodayCount: dueNow.length - overdue, overdueCount: overdue, trackersBehindCount: shortTrackers.length });
   $('nudgeOk').onclick = () => {
     hideNudge();
     try {
@@ -1503,7 +1503,7 @@ function whyLineHTML(it) {
   var parts = [];
   if (it.why) parts.push('<span class="why-text">' + esc(it.why) + '</span>');
   if (it.whyGoal) parts.push('<span class="why-goal">for ' + esc(goalShort(it.whyGoal)) + '</span>');
-  return '<div class="item-why" title="Why this matters">↳ ' + parts.join(' · ') + '</div>';
+  return '<div class="item-why" title="Why this matters">' + parts.join(', ') + '</div>';
 }
 // v45: what was said with a to-do, who it involves, and when it repeats.
 function noteLineHTML(it) { return it && it.note ? '<div class="item-note">' + esc(it.note) + '</div>' : ''; }
@@ -1600,7 +1600,7 @@ function showWeekly(opts) {
     (st.open.length ? '<button type="button" class="secondary" id="fcFocus">Pick 1–3 focus items</button>' : '') +
     '<button type="button" class="secondary" id="fcNotNow">Not now</button></div>');
   if (!c) return;
-  friendAIUpgrade(c, '.fc-title', { mode: 'recap', done: st.done.slice(0, 8).map(function (i) { return i.text; }), open: st.open.length, letGo: st.letGo.length });
+  friendAIUpgrade(c, '.fc-title', { mode: 'recap', done: st.done.slice(0, 8).map(function (i) { return i.text; }), doneCount: st.done.length, openCount: st.open.length, letGoCount: st.letGo.length });
   var seen = function () { fSet('bd-weekly-seen', key); };
   c.querySelector('#fcGood').onclick = function () { seen(); hideFriend(); fToast(friendLine('weeklyGood', {}, key)); };
   c.querySelector('#fcNotNow').onclick = c.querySelector('.fc-x').onclick = function () { seen(); hideFriend(); fToast(friendLine('weeklyNotNow', {}, key)); };
@@ -1872,9 +1872,9 @@ function comparePanelHTML(v, it, using) {
     blk('When you add it', 'addAck', it ? x.addAck : waiting) +
     blk('Nudge about it', 'nudgeItem', it ? x.nudgeItem : waiting) +
     blk('First step / not sure', 'firstStep', it ? x.firstStep : waiting) +
-    '<div class="cmp-block cmp-card" data-kind="weekly"><div class="cmp-kicker">Weekly card · How’d it go?</div><div class="cmp-title">' + x.weeklyTitle + '</div>' +
+    '<div class="cmp-block cmp-card" data-kind="weekly"><div class="cmp-kicker">Weekly card: How’d it go?</div><div class="cmp-title">' + x.weeklyTitle + '</div>' +
       (x.weeklyMore ? '<div class="cmp-more">' + x.weeklyMore + '</div>' : '') + '</div>' +
-    '<div class="cmp-block cmp-card" data-kind="checkin"><div class="cmp-kicker">Check-in · ' + x.checkinTitle + '</div><div class="cmp-line">' + x.checkin + '</div></div>' +
+    '<div class="cmp-block cmp-card" data-kind="checkin"><div class="cmp-kicker">Check-in: ' + x.checkinTitle + '</div><div class="cmp-line">' + x.checkin + '</div></div>' +
     '<button type="button" class="secondary cmp-use" data-style="' + v.id + '"' + (using ? ' disabled' : '') + '>' + (using ? '✓ Using ' + v.name : 'Use ' + v.name) + '</button>' +
     '</article>';
 }
@@ -2304,7 +2304,7 @@ function render() {
         </div>
       </div>` : '';
     const menu = !selectMode ? `<button type="button" class="item-menu" data-id="${it.id}" aria-label="Item actions">⋯</button>` : '';
-    return `<div class="item ${it.selected?'selected':''} ${it.ghosted?'ghosted':''} ${isSpot?'working':''}" draggable="true" data-id="${it.id}" style="background:${it.color||'#1e1e28'};color:#111;">
+    return `<div class="item ${it.selected?'selected':''} ${it.ghosted?'ghosted':''} ${isSpot?'working':''}" draggable="true" data-id="${it.id}" style="background:${it.color||'#1e1e28'};--c:${it.color||'#cfcac0'};color:#111;">
         <div class="item-text"><span class="main">${esc(it.text)}</span> ${due}${repeatTagHTML(it)}${peopleTagHTML(it)}${yet}${ask}${focusTagHTML(it)}${fin}${noteLineHTML(it)}${whyLineHTML(it)}${hint}${decide}</div>
         ${subBtn}
         ${menu}
@@ -2405,7 +2405,7 @@ function render() {
     html += `<div class="group-header" data-cat="Finished" style="opacity:.7;margin-top:28px;"><span class="arrow" data-cat="Finished">▼</span> Finished (${ghosted.length})</div><div class="group-items" data-for="Finished">`;
     ghosted.forEach(it => {
       const fin = it.finishedAt ? `<span class="meta" style="color:#166534;background:rgba(255,255,255,0.85);padding:1px 5px;border-radius:4px;">done ${formatFinishedAt(it.finishedAt)}</span>` : '';
-      html += `<div class="item ghosted" draggable="true" data-id="${it.id}" style="background:${it.color||'#1e1e28'};color:#111;opacity:0.75;">
+      html += `<div class="item ghosted" draggable="true" data-id="${it.id}" style="background:${it.color||'#1e1e28'};--c:${it.color||'#cfcac0'};color:#111;opacity:0.75;">
         <div class="item-text"><span class="main">${esc(it.text)}</span> ${fin}</div>
         ${!selectMode ? `<button type="button" class="item-menu" data-id="${it.id}" aria-label="Item actions">⋯</button>` : ''}
         <button type="button" class="undo" data-id="${it.id}" title="Mark not done" aria-label="Mark not done" style="background:#3b82f6;border:none;color:white;border-radius:50%;width:26px;height:26px;font-size:14px;">↩</button>
@@ -2744,7 +2744,7 @@ function addItem(text, opts) {
       if (!opts.keepInput) { itemInput.value = ''; autoGrowInput(); }
       save(); render();
       revealCurrentCat({ scroll: true });
-      setStatus('Due set · ' + dueLabel(existing.due) + ' (tap the tag to change)');
+      setStatus('Due set: ' + dueLabel(existing.due) + ' (tap the tag to change)');
       return existing;
     }
   }
@@ -2776,7 +2776,7 @@ function addItem(text, opts) {
   if (!opts.keepInput) { itemInput.value = ''; autoGrowInput(); }
   save(); render();
   revealCurrentCat({ scroll: true });
-  if (parsedDue.due) setStatus('Added · ' + dueLabel(it.due) + ' (tap the tag to change)');
+  if (parsedDue.due) setStatus('Added: ' + dueLabel(it.due) + ' (tap the tag to change)');
   if (looksLikeTracker) offerTracker({ text });
   else { const h = $('trackHint'); if (h) h.style.display = 'none'; }
   if (!opts.fromStarter) noteDriftStreak(it.text);
@@ -3366,9 +3366,9 @@ function openMoveSheet(id) {
   const here = it.category || '';
   const div = document.createElement('div');
   div.className = 'cat-sheet move-sheet';
-  const rows = moveTargets().map(t => `<button type="button" class="secondary${t.name === here ? ' here' : ''}" data-move="${esc(t.name)}" style="padding-left:${14 + t.depth * 18}px"${t.name === here ? ' disabled' : ''}>${t.depth ? '↳ ' : ''}${esc(t.name)}${t.name === here ? ' · here now' : ''}</button>`).join('');
+  const rows = moveTargets().map(t => `<button type="button" class="secondary${t.name === here ? ' here' : ''}" data-move="${esc(t.name)}" style="padding-left:${14 + t.depth * 18}px"${t.name === here ? ' disabled' : ''}>${t.depth ? '↳ ' : ''}${esc(t.name)}${t.name === here ? ' (here now)' : ''}</button>`).join('');
   div.innerHTML = `<div class="cat-sheet-title">Move “${esc(it.text)}” to…</div>
-    <div class="move-list">${rows}<button type="button" class="secondary${!here ? ' here' : ''}" data-move="Uncategorized"${!here ? ' disabled' : ''}>No category${!here ? ' · here now' : ''}</button></div>
+    <div class="move-list">${rows}<button type="button" class="secondary${!here ? ' here' : ''}" data-move="Uncategorized"${!here ? ' disabled' : ''}>No category${!here ? ' (here now)' : ''}</button></div>
     <button type="button" class="secondary" data-act="close">Cancel</button>`;
   div.addEventListener('click', ev => {
     const b = ev.target.closest('button'); if (!b || b.disabled) return;
@@ -5098,7 +5098,7 @@ function addNote(it, text) {
   if (!it || !text) return;
   text = text.charAt(0).toUpperCase() + text.slice(1);
   if (it.note && it.note.toLowerCase().includes(text.toLowerCase())) return;
-  it.note = it.note ? it.note + ' · ' + text : text;
+  it.note = it.note ? it.note + ', ' + text : text;
   const had = Array.isArray(it.people) ? it.people.filter(p => typeof p === 'string') : [];
   const who = findPeople(text).filter(n => !had.includes(n));
   if (who.length) it.people = had.concat(who);
@@ -5334,7 +5334,7 @@ function nextRepeatDay(days, from, inclusive) {
 }
 function repeatLabel(days) {
   if (days.length === 7) return 'every day';
-  return days.map(n => DUE_SHORT[n]).join(' · ');
+  return days.map(n => DUE_SHORT[n]).join(', ');
 }
 
 // "28 squares, no wait, make that 30 squares" -> "30 squares"
@@ -5516,23 +5516,52 @@ function handleVoiceInner(raw) {
 // ---- v51 Cloud Sync: local-first. This device always saves first; the vault is a copy. Offline never throws. ----
 const SYNC_URL = 'https://app.highcaliberiowa.com/bd-sync', PUSH_URL = 'https://app.highcaliberiowa.com/bd-push';
 // var, not let: save() can run before this line during startup.
-var syncApplying = false, syncTimer = null, syncQueue = Promise.resolve(), syncMsg = '', itemSigs;
+var syncApplying = false, syncTimer = null, syncQueue = Promise.resolve(), syncMsg = '', itemSigs, catSigs;
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 function jsonOr(s, d) { try { return JSON.parse(s) || d; } catch (e) { return d; } }
+// What was removed on a linked device, so a merge can't bring it back: { trackers: {id: ms}, cats: {name: ms}, items: {id: ms} }.
+const GONE_KEY = 'bd-sync-gone', GONE_KEEP_MS = 180 * 86400000;
+function loadGone() { const g = jsonOr(lsGet(GONE_KEY), {}); return { trackers: g.trackers || {}, cats: g.cats || {}, items: g.items || {} }; }
+function markGone(kind, id) {
+  if (syncApplying || !lsGet('bd-sync-key')) return;
+  const g = loadGone(); g[kind][String(id)] = Date.now(); lsSet(GONE_KEY, JSON.stringify(g));
+}
+function mergeGone(a, b) {
+  const out = {}, cutoff = Date.now() - GONE_KEEP_MS;
+  ['trackers', 'cats', 'items'].forEach(k => {
+    const x = (a && a[k]) || {}, y = (b && b[k]) || {}, m = {};
+    Object.keys(Object.assign({}, x, y)).sort().forEach(id => { const at = Math.max(Number(x[id]) || 0, Number(y[id]) || 0); if (at > cutoff) m[id] = at; });
+    out[k] = m;
+  });
+  return out;
+}
+// Stamp updatedAt on any page that is new or changed; a page that disappeared was deleted or renamed.
+function stampCats() {
+  const next = {}, prev = catSigs;
+  categories.forEach(c => {
+    const { updatedAt, ...rest } = c, sig = JSON.stringify(rest);
+    if (prev && prev[c.name] !== sig && !syncApplying) c.updatedAt = Date.now();
+    next[c.name] = sig;
+  });
+  if (prev) Object.keys(prev).forEach(n => { if (next[n] === undefined) markGone('cats', n); });
+  catSigs = next;
+}
 // Stamp updatedAt on any item that is new or changed since the last save.
 function stampItems() {
+  stampCats();
   const next = {}, prev = itemSigs || {};
   items.forEach(it => {
     const { selected, updatedAt, ...rest } = it, sig = JSON.stringify(rest);
-    if (prev[it.id] !== undefined && prev[it.id] !== sig && !syncApplying) it.updatedAt = Date.now();
+    if (((prev[it.id] !== undefined && prev[it.id] !== sig) || (itemSigs && prev[it.id] === undefined && it.updatedAt)) && !syncApplying) it.updatedAt = Date.now(); // changed, or put back by Undo
     else if (prev[it.id] === undefined && !it.updatedAt) it.updatedAt = it.createdAt || Date.now();
     next[it.id] = sig;
   });
+  if (itemSigs) Object.keys(prev).forEach(id => { if (next[id] === undefined) markGone('items', id); });
   itemSigs = next;
 }
 function syncSnapshot() {
-  return { items: items.map(({ selected, ...rest }) => rest), categories, currentCat, collapsed, profile: loadProfile(), trackers,
+  return { items: items.map(({ selected, ...rest }) => rest), categories, currentCat, collapsed, profile: loadProfile(), trackers, gone: loadGone(),
     extras: jsonOr(lsGet('bd-extras'), null), voiceStyle: lsGet('bd-voice-style'), voiceCuss: lsGet('bd-voice-cuss') };
 }
 function itemStamp(i) { return Math.max(...['updatedAt', 'finishedAt', 'doneAt', 'deletedAt', 'createdAt'].map(k => Number(i[k]) || Date.parse(i[k]) || 0)); }
@@ -5547,14 +5576,23 @@ function mergeById(a, b, key, stamp) {
 }
 // Deterministic and loss-free: everything from both sides survives; on a clash the newer copy wins (ties keep local).
 function mergeSyncSnapshot(localSnap, remoteSnap) {
-  const l = localSnap || {}, r = remoteSnap || {}, lp = l.profile, rp = r.profile;
+  const l = localSnap || {}, r = remoteSnap || {}, lp = l.profile, rp = r.profile, gone = mergeGone(l.gone, r.gone);
+  // An item or page edited after it was removed elsewhere stays. A removed tracker stays removed (its id is never reused).
+  const mItems = mergeById(l.items, r.items, 'id', itemStamp).filter(i => !(gone.items[i.id] >= itemStamp(i)));
+  const allCats = mergeById(l.categories, r.categories, 'name', c => c.updatedAt || 0), keep = new Set();
+  const used = new Set(mItems.filter(i => !i.deleted).map(i => i.category || ''));
+  allCats.forEach(c => {
+    if (gone.cats[c.name] >= (c.updatedAt || 0) && !used.has(c.name)) return;
+    for (let x = c; x && !keep.has(x.name); x = allCats.find(p => p.name === x.parent)) keep.add(x.name); // a page that stays keeps its parents
+  });
   return {
-    items: mergeById(l.items, r.items, 'id', itemStamp),
-    categories: mergeById(l.categories, r.categories, 'name', () => 0),
+    items: mItems,
+    categories: allCats.filter(c => keep.has(c.name)),
     currentCat: l.currentCat != null ? l.currentCat : (r.currentCat || ''),
     collapsed: Object.assign({}, r.collapsed, l.collapsed),
     profile: (lp && rp) ? ((rp.updatedAt || 0) > (lp.updatedAt || 0) ? rp : lp) : (lp || rp || null),
-    trackers: mergeById(l.trackers, r.trackers, 'id', t => t.updatedAt || 0),
+    trackers: mergeById(l.trackers, r.trackers, 'id', t => t.updatedAt || 0).filter(t => !gone.trackers[t.id]),
+    gone,
     extras: (l.extras || r.extras) ? Object.assign({}, r.extras, l.extras) : null,
     voiceStyle: l.voiceStyle || r.voiceStyle || null,
     voiceCuss: l.voiceCuss || r.voiceCuss || null
@@ -5565,6 +5603,7 @@ function applySyncSnapshot(s) {
   try {
     items = s.items || []; categories = s.categories || []; currentCat = s.currentCat || ''; collapsed = s.collapsed || {};
     if (s.profile) { profile = s.profile; lsSet(PROFILE_KEY, JSON.stringify(s.profile)); }
+    lsSet(GONE_KEY, JSON.stringify(s.gone || {}));
     trackers = s.trackers || []; saveTrackers();
     lsSet('bd-voice-style', s.voiceStyle); lsSet('bd-voice-cuss', s.voiceCuss);
     save();
@@ -5628,7 +5667,7 @@ function syncConnect(code) {
     return hadItems ? syncPushNow() : syncDone(j.rev);
   }));
 }
-function syncDisconnect() { ['bd-sync-key', 'bd-sync-rev', 'bd-sync-last'].forEach(k => lsSet(k, null)); syncMsg = ''; }
+function syncDisconnect() { ['bd-sync-key', 'bd-sync-rev', 'bd-sync-last', GONE_KEY].forEach(k => lsSet(k, null)); syncMsg = ''; }
 window.addEventListener('online', syncNow);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
 stampItems();
@@ -5642,7 +5681,7 @@ function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' 
 function pushSay(msg) { const el = $('nbPushStatus'); if (el) el.textContent = msg; }
 function pushSummary() {
   const now = new Date(bdNow()), due = items.filter(i => !i.deleted && !i.ghosted && !i.letGo && i.due && dayDiff(i.due, now) <= 0);
-  return { dueCount: due.length, overdueCount: due.filter(i => dayDiff(i.due, now) < 0).length, topDue: due.slice(0, 3).map(i => i.text) };
+  return { dueCount: due.length, overdueCount: due.filter(i => dayDiff(i.due, now) < 0).length, topDue: due.length ? due[0].text : '' };
 }
 function pushPost(path, body) {
   // Plain-text JSON keeps this a simple request (no preflight).
@@ -5656,7 +5695,8 @@ function pushSub() {
 function pushSend(sub) {
   let tz = '';
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
-  return pushPost('/subscribe', { subscription: sub.toJSON(), tz, prefs: pushPrefs(), summary: pushSummary() });
+  const p = pushPrefs(); // the server calls the due switch dueToday
+  return pushPost('/subscribe', { subscription: sub.toJSON(), tz, prefs: Object.assign({}, p, { dueToday: p.due }), summary: pushSummary() });
 }
 function pushSoon() {
   if (!pushPrefs().on) return;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Brain Dump TEST v51 (Dec 21 2026) -->
+<!-- Brain Dump TEST v51 (Dec 22 2026) -->
 <html lang="en" data-theme="warm">
 <head>
 <script>/* LIVE TEST isolation: keep TEST data separate from the real app on the same site */
@@ -11,14 +11,14 @@ S.removeItem=function(x){return r.call(this,k.call(this,x));};})();</script>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#f4ead8">
+<meta name="theme-color" content="#e9e6df">
 <script>
 (function(){
   try {
     var t = localStorage.getItem('bd-theme') || 'warm';
     if (!/^(warm|playful|calm|bold)$/.test(t)) t = 'warm';
     document.documentElement.setAttribute('data-theme', t);
-    var colors = {warm:'#f4ead8',playful:'#fff7fb',calm:'#07080d',bold:'#12110e'};
+    var colors = {warm:'#e9e6df',playful:'#fff7fb',calm:'#07080d',bold:'#12110e'};
     var m = document.querySelector('meta[name="theme-color"]');
     if (m) m.setAttribute('content', colors[t]);
   } catch (e) {

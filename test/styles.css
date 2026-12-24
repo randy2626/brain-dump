@@ -2959,3 +2959,350 @@ html[data-theme="warm"] .howto-welcome button.footer-link {
 .nb-sync-code { margin: 8px 0 0; }
 #nbSyncCode { font-family: ui-monospace, Menlo, monospace; letter-spacing: 0.04em; user-select: all; }
 #nbSyncInput { width: 100%; box-sizing: border-box; text-transform: uppercase; }
+
+/* ===== v51 Warm design: stone paper on a dark desk, one lamp from the top left. No pills, no boxes around every section, no glow. =====
+   Ink #1f1a16, soft ink #5d544a, rust #a2401c, paper #e9e6df, raised paper #f6f4ef. Loads last, so it settles the older Warm rules above. */
+html[data-theme="warm"] { background: #37322d; }
+html.nb-notebook[data-theme="warm"] body {
+  color: #1f1a16;
+  background-color: #e9e6df;
+  background-image:
+    linear-gradient(rgba(31, 26, 22, 0.05) 1px, transparent 1px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.2  0 0 0 0 0.18  0 0 0 0 0.15  0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(155deg, #f3f1ec 0%, #e9e6df 45%, #dfdbd3 100%);
+  box-shadow: 3px 5px 0 -1px #cfcac0, 6px 10px 0 -2px #b9b3a8, 16px 26px 34px rgba(0, 0, 0, 0.42);
+}
+/* Title: one big line across the page. The pencil lies on top of it. */
+html.nb-notebook[data-theme="warm"] h1 {
+  font-size: clamp(2.9rem, 15.6vw, 7.4rem);
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  text-align: left;
+  white-space: nowrap;
+  color: #1f1a16;
+  -webkit-text-fill-color: #1f1a16;
+  text-shadow: none;
+  margin: 26px 0 8px -0.04em !important;
+}
+html.nb-notebook[data-theme="warm"]:not([data-nb-page="front"]) h1 { font-size: 1.7rem; letter-spacing: -0.03em; margin: 2px 0 0 !important; }
+html.nb-notebook[data-theme="warm"] #pageWhen {
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  color: #1f1a16;
+}
+html.nb-notebook[data-theme="warm"] .subtitle {
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
+  color: #5d544a;
+  padding: 0;
+  margin: 0 0 14px !important;
+}
+html.nb-notebook[data-theme="warm"]:not([data-nb-page="front"]) .subtitle { display: none !important; }
+html[data-theme="warm"] #whyEdit,
+html[data-theme="warm"] #whyEdit:hover {
+  background: none !important;
+  border: 0 !important;
+  border-radius: 0;
+  box-shadow: none !important;
+  color: #5d544a;
+  font-size: 15px;
+  white-space: normal !important;
+}
+
+/* Buttons: squared, solid, lit from the top left with a short hard shadow. */
+html[data-theme="warm"] button:not(.nb-tab):not(.item-menu):not(.finish-btn):not(.footer-link):not(.tracker-tap):not(.due-tag):not(.hint-bubble):not(.nb-toc-close):not(.bd-cap-close):not(.bd-cap-mic-btn) { border-radius: 6px; }
+html[data-theme="warm"] #addItemBtn,
+html[data-theme="warm"] .ob-actions > button:not(.secondary) {
+  background: #a2401c;
+  background-image: none;
+  color: #fff;
+  border: 0;
+  box-shadow: 0 2px 0 #6f2a10, 2px 6px 8px rgba(31, 26, 22, 0.22);
+}
+html[data-theme="warm"] .ob-actions > button:active,
+html[data-theme="warm"] #addItemBtn:active { transform: translateY(2px); box-shadow: 0 0 0 #6f2a10; }
+
+/* The writing box is the one raised thing on the page. */
+html[data-theme="warm"] textarea#itemInput {
+  background: #f6f4ef;
+  background-image: none;
+  border: 0;
+  border-radius: 4px;
+  color: #1f1a16;
+  box-shadow: 0 0 0 1px rgba(31, 26, 22, 0.16), 2px 3px 0 rgba(31, 26, 22, 0.10), 6px 12px 18px rgba(31, 26, 22, 0.14);
+}
+html[data-theme="warm"] textarea#itemInput::placeholder { color: #6b6258; opacity: 1; }
+html[data-theme="warm"] .input-area { gap: 8px; }
+html[data-theme="warm"] #micBtn,
+html[data-theme="warm"] #micBtn:hover {
+  font-size: 0;
+  background: #1f1a16;
+  background-image: none;
+  color: #fff;
+  border: 0;
+  box-shadow: 0 2px 0 #000, 2px 6px 8px rgba(31, 26, 22, 0.24);
+}
+html[data-theme="warm"] #micBtn.listening { background: #b3261e; box-shadow: 0 2px 0 #74140f, 2px 6px 8px rgba(31, 26, 22, 0.24); animation: none; }
+html[data-theme="warm"] #micBtn::before,
+html[data-theme="warm"] #bdCapMic::before,
+html[data-theme="warm"] .ob-mic::before {
+  content: "";
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 0 auto;
+  background: currentColor;
+  -webkit-mask: var(--bd-mic) center / contain no-repeat;
+  mask: var(--bd-mic) center / contain no-repeat;
+}
+html[data-theme="warm"] {
+  --bd-mic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4z'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E");
+  --bd-stop: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 5h14v14H5z'/%3E%3C/svg%3E");
+}
+html[data-theme="warm"] #micBtn.listening::before,
+html[data-theme="warm"] #bdCapMic.listening::before,
+html[data-theme="warm"] .ob-mic.listening::before { -webkit-mask-image: var(--bd-stop); mask-image: var(--bd-stop); }
+html[data-theme="warm"] .ob-mic { font-size: 0; }
+
+/* One control bar instead of four loose buttons. */
+html[data-theme="warm"] .controls { justify-content: flex-start; }
+html[data-theme="warm"] #addCatBtn,
+html[data-theme="warm"] #addCatBtn:hover {
+  background: none;
+  background-image: none;
+  border: 0;
+  box-shadow: none;
+  color: #a2401c;
+  padding: 0;
+  min-height: 44px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+html[data-theme="warm"] .finish-row {
+  gap: 0 !important;
+  justify-content: flex-start;
+  background: #d9d5cc;
+  border-radius: 6px;
+  box-shadow: inset 1px 2px 3px rgba(31, 26, 22, 0.20), 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+html[data-theme="warm"] .finish-row > select,
+html[data-theme="warm"] .finish-row > button,
+html[data-theme="warm"] .finish-row > button:hover {
+  background-color: transparent;
+  border: 0;
+  border-radius: 0 !important;
+  box-shadow: none;
+  color: #1f1a16;
+  min-height: 46px;
+  margin: 0;
+}
+html[data-theme="warm"] .finish-row > select { flex: 1 1 auto; min-width: 0; }
+html[data-theme="warm"] .finish-row > button { box-shadow: -1px 0 0 rgba(31, 26, 22, 0.14); }
+
+/* Sections sit on the page under a heavy rule, not inside a box. */
+html[data-theme="warm"] #nudgeCard,
+html[data-theme="warm"] #friendCard,
+html[data-theme="warm"] #welcome,
+html[data-theme="warm"] .bd-backup-card {
+  background: none;
+  border: 0;
+  border-top: 3px solid #1f1a16;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 12px 0 14px;
+}
+html[data-theme="warm"] #nudgeCard .ob-title,
+html[data-theme="warm"] #friendCard .fc-title { font-size: 1.45rem; line-height: 1.15; letter-spacing: -0.02em; color: #1f1a16; }
+html[data-theme="warm"] #nudgeCard .ob-sub,
+html[data-theme="warm"] #friendCard .fc-msg { font-size: 16px; color: #5d544a; }
+html[data-theme="warm"] .fc-kicker,
+html[data-theme="warm"] .cmp-kicker,
+html[data-theme="warm"] .smart-sheet .tip-kicker { text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 600; opacity: 1; color: #5d544a; }
+html[data-theme="warm"] .fc-step,
+html[data-theme="warm"] .nudge-row { flex-wrap: nowrap; gap: 0 14px; padding: 4px 0; border-top: 1px solid rgba(31, 26, 22, 0.16); }
+html[data-theme="warm"] .fc-step-text,
+html[data-theme="warm"] .nudge-text { flex: 1 1 auto; min-width: 0; font-size: 17px; line-height: 1.3; }
+html[data-theme="warm"] .fc-step button,
+html[data-theme="warm"] .nudge-row button,
+html[data-theme="warm"] .nudge-row button:hover {
+  flex: 0 0 auto;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: #a2401c;
+  font-weight: 700;
+  font-size: 15px;
+  padding: 0;
+  min-height: 46px;
+}
+html[data-theme="warm"] .nudge-late { display: block; background: none; padding: 0; font-size: 14px; font-weight: 600; color: #a2401c; }
+html[data-theme="warm"] #installTip { background: none; border: 0; border-top: 1px solid rgba(31, 26, 22, 0.16); border-radius: 0; box-shadow: none; padding-left: 0; font-size: 14px; color: #5d544a; }
+
+/* Trackers and search: lines on the paper. */
+html[data-theme="warm"] .tracker-strip,
+html[data-theme="warm"] #trackerToggle,
+html[data-theme="warm"] #trackerToggle:hover {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid rgba(31, 26, 22, 0.3);
+  border-radius: 0 !important;
+  box-shadow: none;
+  color: #1f1a16;
+}
+html[data-theme="warm"] .tracker-strip { padding-left: 0; }
+html[data-theme="warm"] .tracker-strip-row { gap: 0; }
+html[data-theme="warm"] #trackerToggle { font-size: 24px; font-weight: 400; }
+html[data-theme="warm"] .tracker-strip .chevron { font-size: 0; transform: none !important; }
+html[data-theme="warm"] .tracker-strip .chevron::after { content: "Show"; font-size: 14px; font-weight: 700; color: #a2401c; }
+html[data-theme="warm"] .tracker-strip[aria-expanded="true"] .chevron::after { content: "Hide"; }
+html[data-theme="warm"] .tracker { background: none; border: 0; border-bottom: 1px solid rgba(31, 26, 22, 0.16); border-radius: 0; box-shadow: none; padding-left: 0; padding-right: 0; }
+html[data-theme="warm"] .tracker-bar { height: 6px; border-radius: 0; background: #cfcac0; box-shadow: none; }
+html[data-theme="warm"] .tracker-bar > span { border-radius: 0; background: #a2401c; }
+html[data-theme="warm"] #searchInput { background: none; border: 0; border-bottom: 1px solid rgba(31, 26, 22, 0.3); border-radius: 0; box-shadow: none; padding-left: 0; color: #1f1a16; }
+html[data-theme="warm"] #searchInput::placeholder { color: #5d544a; opacity: 1; }
+html[data-theme="warm"] .person-tag,
+html[data-theme="warm"] .repeat-tag,
+html[data-theme="warm"] .due-tag { background: none !important; border: 0 !important; border-radius: 0; box-shadow: none; padding-left: 0; padding-right: 0; font-weight: 600; }
+
+/* Index tabs: cut card stock. */
+html[data-theme="warm"] .nb-tab { border: 0; border-radius: 3px 0 0 3px; background: #cfcac0; box-shadow: -2px 2px 3px rgba(31, 26, 22, 0.18); }
+html[data-theme="warm"] .nb-tab > span { font-family: "Source Serif 4", Georgia, serif; font-weight: 600; letter-spacing: 0; text-shadow: none; color: #1f1a16; }
+html[data-theme="warm"] .nb-tab.is-on { background: #1f1a16; }
+html[data-theme="warm"] .nb-tab.is-on > span { color: #fff; }
+
+/* Sheets and Settings. */
+html[data-theme="warm"] .nb-toc,
+html[data-theme="warm"] #bdCapture .bd-cap-sheet,
+html[data-theme="warm"] .smart-sheet,
+html[data-theme="warm"] .kind-sheet,
+html[data-theme="warm"] .item-sheet,
+html[data-theme="warm"] .due-sheet { background: #f6f4ef; border: 0; border-radius: 8px; box-shadow: 0 0 0 1px rgba(31, 26, 22, 0.14), 10px 22px 40px rgba(0, 0, 0, 0.34); color: #1f1a16; }
+html[data-theme="warm"] .smart-sheet { transform: translateX(-50%); }
+html[data-theme="warm"] #bdCapture .bd-cap-mic-btn { display: flex; align-items: center; justify-content: center; font-size: 0; background: #1f1a16; color: #fff; box-shadow: 0 4px 0 #000, 6px 14px 18px rgba(31, 26, 22, 0.3); }
+html[data-theme="warm"] #bdCapture .bd-cap-mic-btn::before { width: 46px; height: 46px; margin: 0; }
+html[data-theme="warm"] #bdCapture .bd-cap-mic-btn.listening { background: #b3261e; box-shadow: 0 4px 0 #74140f, 6px 14px 18px rgba(31, 26, 22, 0.3); }
+html[data-theme="warm"] #bdCapture #bdCapInput { background: #fff; border-radius: 4px; }
+html[data-theme="warm"] #bdCapture #bdCapAdd { background: #a2401c; border-radius: 6px; }
+html[data-theme="warm"] #nbSettingsPage h2,
+html[data-theme="warm"] .nb-toc-head h2 { font-family: Fraunces, "Source Serif 4", Georgia, serif; font-size: 1.6rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.025em; color: #1f1a16; }
+html[data-theme="warm"] #nbSettingsPage p,
+html[data-theme="warm"] .nb-toc-note { color: #5d544a; }
+html[data-theme="warm"] .nb-toc-list .nb-toc-name { font-family: "Source Serif 4", Georgia, serif; font-size: 1.1rem; font-weight: 600; }
+html[data-theme="warm"] .nb-toc-list .is-on .nb-toc-name { color: #a2401c; }
+
+/* To-dos are lines of handwriting. The page color lives in the check box, not in a filled box around the words. */
+html.nb-notebook[data-theme="warm"] #list .item {
+  background: none !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(31, 26, 22, 0.16) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: #1f1a16 !important;
+  padding: 6px 0 !important;
+  margin: 0 !important;
+  gap: 12px;
+}
+html.nb-notebook[data-theme="warm"] #list .item.selected,
+html.nb-notebook[data-theme="warm"] #list .item.working { background: rgba(162, 64, 28, 0.10) !important; }
+html.nb-notebook[data-theme="warm"] #list .item.nest-target { outline: 2px solid #a2401c; }
+html.nb-notebook[data-theme="warm"] #list .item button.done,
+html.nb-notebook[data-theme="warm"] #list .item button.undo {
+  order: -1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: var(--c, #cfcac0) !important;
+  color: #1f1a16 !important;
+  font-size: 17px;
+  line-height: 1;
+  box-shadow: 0 0 0 1px rgba(31, 26, 22, 0.35), 1px 2px 0 1px rgba(31, 26, 22, 0.28) !important;
+}
+html.nb-notebook[data-theme="warm"] #list .item button.done::after { content: ""; position: absolute; inset: -7px; border-radius: 0; }
+html.nb-notebook[data-theme="warm"] #list .item button.done { position: relative; }
+html.nb-notebook[data-theme="warm"] #list .item button.item-menu,
+html.nb-notebook[data-theme="warm"] .group-header .cat-menu {
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: #1f1a16 !important;
+  opacity: 1;
+  font-size: 20px;
+}
+html.nb-notebook[data-theme="warm"] #list .due-tag { color: #5d544a; font-size: 14px; }
+html.nb-notebook[data-theme="warm"] #list .due-tag.soon,
+html.nb-notebook[data-theme="warm"] #list .due-tag.overdue { color: #a2401c; }
+html.nb-notebook[data-theme="warm"] #list .due-tag.overdue { text-decoration: underline; text-underline-offset: 3px; }
+html.nb-notebook[data-theme="warm"] #list .item .meta,
+html.nb-notebook[data-theme="warm"] #list .item .timestamp,
+html.nb-notebook[data-theme="warm"] #list .item [class*="time"],
+html.nb-notebook[data-theme="warm"] #list .item [class*="finished"] { background: none !important; border: 0; padding-left: 0; color: #5d544a !important; }
+html.nb-notebook[data-theme="warm"] .group-header { font-size: 1.2rem; }
+html.nb-notebook[data-theme="warm"] .group-header .cat-dot { border-radius: 3px; box-shadow: 0 0 0 1px rgba(31, 26, 22, 0.35); }
+
+/* Second-choice buttons: stone, not cream. */
+html[data-theme="warm"] button.secondary:not(#trackerToggle):not(.fc-x):not([data-nd]):not(#selectBtn):not(#settingsBtn):not(#moreActions):not(.sheet-delete):not(.footer-link):not(.howto-close) {
+  background-color: #d9d5cc;
+  background-image: none;
+  border: 0;
+  color: #1f1a16;
+  box-shadow: 0 2px 0 #aaa498, 2px 5px 7px rgba(31, 26, 22, 0.14);
+}
+html[data-theme="warm"] #micBtn,
+html[data-theme="warm"] #addItemBtn { border-radius: 6px !important; }
+html[data-theme="warm"] .nb-tab[data-page="front"],
+html[data-theme="warm"] .nb-tab[data-page="contents"],
+html[data-theme="warm"] .nb-tab[data-page="settings"],
+html[data-theme="warm"] .nb-tab[data-page="more"] { background: #cfcac0 !important; }
+html[data-theme="warm"] .nb-tab.is-on[data-page] { background: #1f1a16 !important; }
+html[data-theme="warm"] .nb-tab.is-on[data-page] > span { color: #fff !important; }
+html[data-theme="warm"] #trackerStrip.tracker-strip,
+html[data-theme="warm"] #trackerList .tracker-tap { background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; padding-left: 0; color: #1f1a16; }
+html[data-theme="warm"] #trackerStrip.tracker-strip { border-bottom: 1px solid rgba(31, 26, 22, 0.3) !important; }
+html[data-theme="warm"] #trackerStrip .chevron { font-size: 0; transform: none !important; }
+html[data-theme="warm"] #trackerStrip .strip-dot { margin: 0 6px 0 0; opacity: 1; color: inherit; }
+html[data-theme="warm"] #trackerList .tracker-count { color: #a2401c; }
+html[data-theme="warm"] #trackerList .tracker-sub { color: #5d544a; }
+html[data-theme="warm"] #friendCard,
+html[data-theme="warm"] #friendCard .fc-title,
+html[data-theme="warm"] #friendCard .fc-msg { font-family: "Source Serif 4", Georgia, serif; }
+html[data-theme="warm"] #friendCard .fc-title { font-weight: 700; }
+html[data-theme="warm"] #friendCard .fc-yt { white-space: nowrap; }
+html[data-theme="warm"] #bdCapture .bd-cap-sheet,
+html[data-theme="warm"] #bdCapture h2 { font-family: "Source Serif 4", Georgia, serif; }
+html[data-theme="warm"] #bdCapture .bd-cap-close { background: none; box-shadow: none; }
+html[data-theme="warm"] .bd-intro-dots { display: none; }
+html[data-theme="warm"] .empty { text-align: left; }
+html[data-theme="warm"] .empty .empty-emoji { display: none; }
+html[data-theme="warm"] .empty .empty-sub { font-family: "Source Serif 4", Georgia, serif; color: #5d544a; }
+html.nb-notebook[data-theme="warm"]:not([data-nb-page="front"]) #pageWhen { margin: 2px 0 16px !important; }
+html[data-theme="warm"] .controls { margin: 2px 0 6px; }
+html[data-theme="warm"] #installTip { margin-top: 14px; }
+@media (max-width: 480px) { html.nb-notebook[data-theme="warm"] .subtitle { font-size: 14px; letter-spacing: -0.01em; } }
+html.nb-notebook[data-theme="warm"] #list .item button.done { color: rgba(31, 26, 22, 0.4) !important; }
+html.nb-notebook[data-theme="warm"] #list .item button.done:hover,
+html.nb-notebook[data-theme="warm"] #list .item button.done:focus-visible { color: #1f1a16 !important; }
+html.nb-notebook[data-theme="warm"] #list .item.ghosted:not(:has(button.undo)):not(:has(button.done)) { padding-left: 44px !important; }
+html.nb-notebook[data-theme="warm"] .group-header .del-cat { background: none !important; color: #5d544a !important; box-shadow: none !important; }
+html.nb-notebook[data-theme="warm"] .group-header .add-sub { background: none; border: 0; box-shadow: none; color: #5d544a; }
+html[data-theme="warm"] #friendCard .fc-step button { background: none !important; box-shadow: none !important; color: #a2401c !important; }
+html[data-theme="warm"] .ob-chip:not(.on),
+html[data-theme="warm"] .nb-switch input:not(:checked) + span { background-color: #d9d5cc; }
+/* The welcome talks about the writing box, so it never covers it. */
+html.nb-notebook[data-theme="warm"] .bd-intro-sheet { top: auto !important; bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important; }

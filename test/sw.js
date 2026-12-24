@@ -1,4 +1,4 @@
-// Brain Dump TEST v51 (Dec 21 2026)
+// Brain Dump TEST v51 (Dec 22 2026)
 const CACHE_NAME = 'brain-dump-test-v51'; // replaces brain-dump-test-v50; activate deletes old caches
 const SHELL = [
   './',
@@ -16,7 +16,7 @@ const SHELL = [
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(SHELL))
+      .then(cache => cache.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))) // fresh copies, so an updated v51 replaces the cached one
       .then(() => self.skipWaiting())
   );
 });
@@ -82,10 +82,10 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = new URL((event.notification.data && event.notification.data.url) || './', self.registration.scope).href;
+  const target = self.registration.scope; // always this copy of the app: REAL opens REAL, TEST opens TEST
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    const win = list.find(c => c.url.startsWith(self.registration.scope));
-    if (win) return win.focus().then(w => (w && target !== w.url && 'navigate' in w) ? w.navigate(target) : w);
+    const win = list.find(c => new URL('.', c.url).href === target);
+    if (win) return win.focus();
     return self.clients.openWindow(target);
   }));
 });
