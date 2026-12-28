@@ -1,4 +1,4 @@
-// Brain Dump TEST v53 (Dec 27 2026)
+// Brain Dump TEST v54 (Dec 28 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v53';
+const APP_VERSION = 'v54';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -754,6 +754,12 @@ function aiSpeechOn() {
   try { mode = localStorage.getItem('bd-ai-speech') || ''; } catch (e) {}
   if (aiSpeechDown || mode === 'off' || (navigator.webdriver && mode !== 'force')) return false;
   return !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && navigator.onLine !== false;
+}
+
+// v54: what was said is sorted by AI once the mic stops. Off, offline or failing, the app's own rules sort it as before.
+function aiSortOn() {
+  const mode = lsGet('bd-ai-sort');
+  return mode !== 'off' && (!navigator.webdriver || mode === 'force') && navigator.onLine !== false;
 }
 
 function addWords(field, text) {
@@ -2727,7 +2733,7 @@ function addItem(text, opts) {
   if (rep) text = rep.text;
   const parsedDue = looksLikeTracker ? { text, due: null } : (rep ? { text, due: nextRepeatDay(rep.days, new Date(bdNow()), true), phrase: '' } : parseDuePhrase(text, new Date(bdNow())));
   // v45: the same to-do said twice in one spoken dump updates the first one instead of making a copy.
-  if (inVoice()) {
+  if (inVoice() && !opts.sorted) { // AI sorting already dealt with repeats
     const twin = dumpTwin(parsedDue.text);
     if (twin) {
       if (opts.category !== undefined && opts.category !== twin.category) {
@@ -2749,7 +2755,7 @@ function addItem(text, opts) {
       if (g) { cat = g; setStatus('Got it — in ' + g + '.'); }
     }
   }
-  if (parsedDue.due && !rep && typeof findItemByExactText === 'function') {
+  if (parsedDue.due && !rep && !opts.sorted && typeof findItemByExactText === 'function') {
     const existing = findItemByExactText(parsedDue.text);
     if (existing) {
       existing.due = parsedDue.due.toISOString();
@@ -3274,7 +3280,7 @@ function openKindSheet(it) {
   document.body.appendChild(div);
   wireDismiss(div, closeKindSheet);
 }
-function closeKindSheet() { unwireDismiss('.kind-sheet'); }
+function closeKindSheet() { unwireDismiss('.kind-sheet:not(#bdSortConfirm)'); } // that card stays until it is answered
 
 function openItemSheet(id) {
   closeCatSheet();
@@ -4203,6 +4209,7 @@ function resetMicUI(clearStatus) {
   micBtn.classList.remove('listening');
   if (clearStatus) setStatus('');
   if (typeof syncCaptureMicUI === 'function') try { syncCaptureMicUI(); } catch (e) {}
+  setTimeout(() => sortHeld(), 0); // once the last words are in
 }
 
 // Friendly, non-blocking messages for speech errors (no popups).
@@ -4503,9 +4510,9 @@ function flushVoiceBuffer() {
   if (voiceBufferTimer) { clearTimeout(voiceBufferTimer); voiceBufferTimer = null; }
   const text = voiceBuffer.trim();
   voiceBuffer = '';
-  const file = voiceBufferAi ? handleAiTalk : handleVoice;
+  const ai = voiceBufferAi;
   voiceBufferAi = false;
-  if (text) file(text);
+  if (text) fileSpoken(text, ai);
 }
 
 function queueFinalTranscript(text) {
@@ -4513,13 +4520,13 @@ function queueFinalTranscript(text) {
   if (!text) return;
   voiceBufferAi = false; // built-in speech carries on from here
   const pause = getVoicePauseMs();
-  if (!pause) { handleVoice(text); return; }
+  if (!pause) { fileSpoken(text); return; }
   if (voiceBuffer && isBareScratch(text)) {
     // The thing to scratch hasn't been saved yet: drop it instead of saving then deleting.
     const pending = voiceBuffer;
     voiceBuffer = '';
     if (voiceBufferTimer) { clearTimeout(voiceBufferTimer); voiceBufferTimer = null; }
-    handleVoice(pending + ' scratch that');
+    fileSpoken(pending + ' scratch that');
     return;
   }
   // v47: one breath can come as several final results; only a clear new to-do or command saves the waiting words early.
@@ -4527,7 +4534,7 @@ function queueFinalTranscript(text) {
   if (voiceBuffer && !looksIncomplete(voiceBuffer) && !continuesThought(text) && (startsTodo(text) || COMMANDISH_RE.test(stripLeadTalk(text))) && splitBreath(voiceBuffer + ' ' + text).length < 2) {
     const prev = voiceBuffer;
     voiceBuffer = '';
-    handleVoice(prev);
+    fileSpoken(prev);
   }
   voiceBuffer = voiceBuffer ? (voiceBuffer + ' ' + text).replace(/\s+/g, ' ').trim() : text;
   armVoiceTimer();
@@ -4543,6 +4550,7 @@ function armVoiceTimer(ms) {
   voiceBufferTimer = setTimeout(() => {
     voiceBufferTimer = null;
     flushVoiceBuffer();
+    sortHeld();
   }, wait);
 }
 // v44: words still coming in (not final yet) push the save back, so nothing is saved while you talk.

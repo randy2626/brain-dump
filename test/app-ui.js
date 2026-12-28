@@ -1,4 +1,4 @@
-// Brain Dump TEST v53 (Dec 27 2026)
+// Brain Dump TEST v54 (Dec 28 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -50,6 +50,8 @@ if (window.SpeechRecognition || window.webkitSpeechRecognition) {
     if (info.msg) { voiceErrorShown = true; setStatus(info.msg); }
   };
   recognition.onend = () => {
+    clearTimeout(voiceEnding);
+    voiceEnding = 0;
     // Words still on screen that never got marked final (common on iPhone when you stop): keep them.
     if (voicePending && voicePending.text) {
       const t = voiceFreshWords(voicePending.text, voicePending.idx);
@@ -190,6 +192,8 @@ function stopMic() {
   fatalVoiceError = false;
   if (voiceRestartTimer) { clearTimeout(voiceRestartTimer); voiceRestartTimer = null; }
   flushVoiceBuffer();
+  clearTimeout(voiceEnding);
+  voiceEnding = setTimeout(() => { voiceEnding = 0; sortHeld(); }, 2500); // in case the phone never says it stopped
   try { if (recognition) recognition.stop(); } catch (err) {}
   resetMicUI(true);
   syncCaptureMicUI();
@@ -402,7 +406,7 @@ function aiDeliver() {
         armVoiceTimer(AI_SEG.max + 20000);
       }
     }
-    if (text) handleAiTalk(text);
+    if (text) fileSpoken(text, true);
   }
   aiShowRetry();
   if (aiMic || userWantsListening || listening) return;
@@ -414,7 +418,193 @@ function aiDeliver() {
     const cap = $('bdCapStatus');
     if (cap && /^(Writing that down|Listening)…$/.test(cap.textContent)) cap.textContent = '';
   }
+  sortHeld();
 }
+
+// ---- v54 AI sorting: what is said is held while the mic is on, then sorted once. If that fails, the held pieces go through the
+// app's own rules exactly as they would have. ----
+const SORT_SAYS = 'Sorting what you said…', SORT_WAIT_MS = 15000;
+// A talk that is only commands about what is already on the list ("Move buy milk to Home.") is done by the rules.
+// Only a whole command that applyCommand can carry out counts: "Give mom a call" and "Move the couch" are to-dos.
+const SORT_COMMAND_RE = /^(?:correction\b.*|(?:sub[\s-]?)?category(?: \S+){1,4}|sub[\s-]?category(?: \S+){1,4} under(?: \S+){1,4}|make category(?: \S+){1,4} (?:red|blue|green|yellow|purple|orange)|set a deadline of \d+ days?)$/;
+function sortIsCommand(s) {
+  const t = stripVoiceWrap(stripLeadTalk(cleanTranscript(s).raw)).toLowerCase();
+  if (SORT_COMMAND_RE.test(t) || (/^(?:delete|remove|scratch)\b/.test(t) && parseDeleteCount(t) != null)) return true;
+  const put = t.match(/^(?:put|move|file|stick) (?:that|it|this)(?: one)? (?:in|on|to|into|under) (?:(?:the|my|our) )?(.+?)(?: (?:page|list))?$/);
+  if (t === 'due tomorrow' || (put && destMatches(put[1]).length)) return !!getLastAdded();
+  const due = t.match(/^give (.+?) a deadline of \d+ days?$/);
+  if (due) return !!findItemByExactText(due[1]);
+  const move = t.match(/^(?:scratch that,? )?move (.+?) to (?:(?:the|my|our) )?(.+?)(?: (?:page|list))?$/);
+  if (!move) return false;
+  const known = destMatches(move[2]).length > 0;
+  if (/^(?:that|it|this)(?: one)?$/.test(move[1])) return known && !!getLastAdded();
+  return !!(findItemByExactText(move[1]) || (known && findItemByText(move[1]))) && (known || wordCount(move[2]) <= 4);
+}
+let voiceHold = [];    // { text, ai } in the order said; a copy stays in 'bd-voice-hold' until it is filed
+let voiceEnding = 0;   // built-in speech was told to stop; its last words may still come
+let sortJob = null;    // { said, ctl }: the talk being sorted now
+
+function saveHold() {
+  const all = (sortJob ? sortJob.said : []).concat(voiceHold);
+  lsSet('bd-voice-hold', all.length ? JSON.stringify(all) : null);
+}
+// Everything said comes through here: held for AI sorting, or filed right away.
+function fileSpoken(text, ai) {
+  if (!voiceHold.length && !aiSortOn()) { sortByRules([{ text, ai }]); return; }
+  voiceHold.push({ text, ai: !!ai });
+  saveHold();
+}
+function sortByRules(said) { said.forEach(p => { if (p.ai) handleAiTalk(p.text); else handleVoice(p.text); }); }
+
+function sortHeld() {
+  if (sortJob || !voiceHold.length || aiMic || listening || userWantsListening || voiceEnding || voiceBuffer || aiClips.some(c => c.state === 'sending')) return;
+  const job = sortJob = { said: voiceHold, ctl: new AbortController() };
+  voiceHold = [];
+  const commands = job.said.every(p => aiSentences(p.text).every(sortIsCommand));
+  if (commands || document.hidden || !aiSortOn()) { sortDone(job, null); return; }
+  aiSay(SORT_SAYS);
+  const now = new Date(bdNow()), two = n => String(n).padStart(2, '0');
+  const timer = setTimeout(() => sortDone(job, null), SORT_WAIT_MS);
+  fetch(AI_SPEECH_URL + 'sort', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-BD-Client-Id': friendClientId() }, signal: job.ctl.signal,
+    body: JSON.stringify({
+      transcript: job.said.map(p => p.text).join('\n'), categories: categories.map(c => ({ name: c.name, parent: c.parent || '' })),
+      activeCategory: currentCat, today: now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate())
+    })
+  }).then(r => r.ok ? r.json() : null).catch(() => null).then(j => { clearTimeout(timer); sortDone(job, j); });
+}
+// answer: what the AI said, or null to use the rules. Only the first call for a talk counts.
+function sortDone(job, answer) {
+  if (sortJob !== job) return;
+  job.ctl.abort();
+  const plan = sortPlan(answer);
+  try {
+    if (plan && !plan.items.length && !plan.fresh.length) voiceTalk(() => job.said.forEach(p => dumpSkipped.push(...aiSentences(p.text)))); // nothing to do in there: offered back
+    else if (plan) sortFile(plan); else sortByRules(job.said);
+  } finally { sortJob = null; saveHold(); }
+  const cap = $('bdCapStatus');
+  if (cap && cap.textContent === SORT_SAYS) cap.textContent = ''; // also when capture was closed, or the rules blanked the main line
+  if (listening) aiSay('Listening…');
+  else if (plan || micStatus.textContent === SORT_SAYS) aiSay(plan && plan.items.length ? 'Sorted what you said.' : '');
+  sortHeld(); // said while the last talk was being sorted
+}
+
+// The answer in a shape that is safe to use, or null when there is nothing usable in it.
+function sortPlan(j) {
+  if (!j || !j.ok || !Array.isArray(j.items)) return null;
+  const str = v => (typeof v === 'string' ? v.trim() : '');
+  const name = v => { const n = str(v).replace(/[\s.,!?…]+$/, ''); return /^(?:uncategorized|unsorted)$/i.test(n) ? '' : n; };
+  const items = j.items.filter(x => x && str(x.text)).map(x => ({ text: str(x.text), category: name(x.category), parent: name(x.parent), due: str(x.due), notes: str(x.notes), reason: str(x.reason), sure: x.sure === true }));
+  const fresh = (Array.isArray(j.newCategories) ? j.newCategories : []).filter(c => c && name(c.name)).map(c => ({ name: name(c.name), parent: name(c.parent) }));
+  return items.length < j.items.length ? null : { items, fresh };
+}
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+// The whole way down to a page: ['Prepay', 'Holiday party']. A page you already have stays where it is.
+function sortPath(name, parent, fresh, depth) {
+  if (!name || depth >= MAX_DEPTH) return [];
+  const have = findCatCI(name);
+  if (have) return [...ancestorsOf(have.name).reverse(), have.name];
+  const up = parent || (fresh.find(c => sameName(c.name, name)) || {}).parent || '';
+  return [...(sameName(up, name) ? [] : sortPath(up, '', fresh, (depth || 0) + 1)), name];
+}
+// Makes what is missing on the way down and returns the page, or as far down as pages can go.
+function sortPlace(path) {
+  let at = '';
+  for (const name of path) {
+    const have = findCatCI(name), got = have ? { cat: have } : placeCategory(name, at);
+    if (got.error) break;
+    at = got.cat.name;
+  }
+  return at || UNSORTED;
+}
+function sortMove(it, page) { it.category = page; it.color = isUnsortedName(page) ? '#ffffff' : getColor(page); }
+
+// Sure ones go to their page (a new subcategory of a page you have is made). The rest wait in Unsorted and are asked about.
+function sortFile(plan) {
+  const waiting = sortWaiting();
+  const ask = (path, id, why) => {
+    const key = path.join('\n').toLowerCase();
+    let g = waiting.find(w => w.path.join('\n').toLowerCase() === key);
+    if (!g) waiting.push(g = { path, ids: [], why, pick: '' });
+    if (id) g.ids.push(id); else g.bare = true;
+  };
+  voiceTalk(() => plan.items.forEach(x => {
+    const path = sortPath(x.category, x.parent, plan.fresh), have = findCatCI(x.category);
+    const known = have ? !x.parent || path.slice(0, -1).some(p => sameName(p, x.parent)) : path.length > 1 && !!findCatCI(path[path.length - 2]);
+    const sure = x.sure && (!path.length || known);
+    const it = addItem(x.text, { category: sure && path.length ? sortPlace(path) : UNSORTED, keepInput: true, sorted: true });
+    if (!it) return;
+    const d = x.due.match(/^(\d{4})-(\d\d)-(\d\d)$/);
+    if (d && !it.repeat) { it.due = atNoon(new Date(d[1], d[2] - 1, d[3])).toISOString(); delete it.dueText; }
+    addNote(it, x.notes);
+    if (!sure) ask(path, it.id, x.reason);
+  }));
+  // Asked for by name, with nothing to put in it yet.
+  plan.fresh.forEach(c => {
+    if (!findCatCI(c.name) && !waiting.some(w => w.path.some(p => sameName(p, c.name)))) ask(sortPath(c.name, c.parent, plan.fresh), null, '');
+  });
+  lsSet('bd-sort-wait', JSON.stringify(waiting));
+  save(); render();
+  sortShowCard();
+}
+
+// What is still waiting for an answer. To-dos moved, finished or deleted by hand since then are no longer asked about.
+function sortItem(id) { return items.find(i => i.id === id && !i.deleted && !i.ghosted && isUnsortedName(i.category)); }
+function sortWaiting() {
+  const all = jsonOr(lsGet('bd-sort-wait'), []);
+  return all.map(g => Object.assign(g, { ids: g.ids.filter(sortItem) })).filter(g => g.ids.length || g.bare);
+}
+function sortShowCard() {
+  const old = $('bdSortConfirm'), waiting = sortWaiting();
+  if (old) old.remove();
+  if (!waiting.length) return;
+  const el = document.createElement('section');
+  el.id = 'bdSortConfirm';
+  el.className = 'kind-sheet ask-sheet';
+  el.setAttribute('aria-label', 'Check where these go');
+  el.innerHTML = '<div class="kind-title">Where should these go?</div>' + waiting.map((g, n) => {
+    const last = g.path[g.path.length - 1] || '', name = (g.path.length && !findCatCI(g.path[0]) ? 'New list: ' : '') + g.path.join(' ↳ ');
+    const opts = [['', name || 'Uncategorized']].concat(name ? [['Unsorted', 'Uncategorized']] : [],
+      orderedCats().filter(o => !isUnsortedName(o.name) && !sameName(o.name, last)).map(o => [o.name, '\u00a0\u00a0\u00a0'.repeat(o.depth - 1) + (o.depth > 1 ? '↳ ' : '') + o.name]));
+    return '<div class="sort-group"><b>' + esc(name || 'Not sure') + '</b>' + (g.why && !/^new list$/i.test(g.why) ? ' <small>' + esc(g.why) + '</small>' : '') +
+      (g.ids.length ? '<ul>' + g.ids.map(id => '<li>' + esc(sortItem(id).text) + '</li>').join('') + '</ul>' : '') +
+      '<select data-n="' + n + '" aria-label="Put it in">' + opts.map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === g.pick ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select></div>';
+  }).join('') + '<div class="ask-actions"><button type="button" class="secondary">Keep uncategorized</button><button type="button">Confirm</button></div>';
+  el.onchange = ev => { waiting[ev.target.dataset.n].pick = ev.target.value; lsSet('bd-sort-wait', JSON.stringify(waiting)); };
+  const [keep, ok] = el.querySelectorAll('.ask-actions button');
+  keep.onclick = () => sortAnswer([]);
+  ok.onclick = () => sortAnswer(sortWaiting());
+  const spot = (captureOpen && $('bdCapStatus')) || $('aiRetry') || micStatus;
+  spot.after(el);
+}
+function sortAnswer(groups) {
+  groups.forEach(g => {
+    const page = g.pick ? (findCatCI(g.pick) || { name: UNSORTED }).name : sortPlace(g.path);
+    g.ids.forEach(id => sortMove(sortItem(id), page));
+  });
+  lsSet('bd-sort-wait', null);
+  save(); render();
+  sortShowCard();
+  aiSay(groups.length ? 'Done.' : 'Kept in Unsorted.');
+}
+
+// Leaving while a talk is being sorted: the rules file it now, so nothing depends on the app still being here.
+document.addEventListener('visibilitychange', () => { if (document.hidden && sortJob) sortDone(sortJob, null); });
+window.addEventListener('pagehide', () => {
+  if (!sortJob && !voiceHold.length) return; // another open window's words may be in the saved copy
+  if (sortJob) sortDone(sortJob, null);
+  if (voiceHold.length) flushVoiceBuffer();
+  const said = voiceHold;
+  voiceHold = [];
+  sortByRules(said);
+  saveHold();
+});
+// Words the last visit never got to file, and questions it left open.
+setTimeout(() => {
+  voiceHold = jsonOr(lsGet('bd-voice-hold'), []).concat(voiceHold);
+  sortHeld();
+  sortShowCard();
+}, 0);
 
 function aiRetry() {
   const failed = aiClips.filter(c => c.state === 'failed');
@@ -600,6 +790,7 @@ function openCapture(opts) {
   document.documentElement.classList.add('bd-capturing');
   syncCaptureMicUI();
   aiShowRetry();
+  sortShowCard();
   const input = $('bdCapInput');
   if (opts.focusInput && input) input.focus();
   if (opts.autoStart) {
@@ -622,6 +813,7 @@ function closeCapture() {
   if (el) el.hidden = true;
   if (userWantsListening || listening) stopMic();
   aiShowRetry();
+  sortShowCard();
   if (isCaptureUrl()) {
     try {
       const u = new URL(location.href);
@@ -1895,6 +2087,9 @@ render();
         '<div class="nb-field"><label for="nbSpeechMode">Listening</label>' +
         '<select id="nbSpeechMode"><option value="ai">Sharper listening (AI)</option><option value="off">Phone’s built-in listening</option></select></div>' +
         '<p class="nb-quiet">Sharper listening sends the recording to be written down and doesn’t keep it.</p>' +
+        '<div class="nb-field"><label for="nbAiSortMode">Sorting</label>' +
+        '<select id="nbAiSortMode"><option value="ai">Smart sorting (AI)</option><option value="off">Instant rule sorting</option></select></div>' +
+        '<p class="nb-quiet">Smart sorting puts what you said in the right lists after you stop talking, and asks when it isn’t sure. Your words are sent to be sorted and aren’t kept there.</p>' +
         '<div class="nb-field"><label for="nbVoicePause">Voice pause</label>' +
         '<select id="nbVoicePause">' +
         '<option value="0">Off — save as soon as a thought is recognized</option>' +
@@ -1924,12 +2119,11 @@ render();
         '<p class="nb-quiet" id="nbInstallHint"></p>' +
         "</section>";
       more.innerHTML = moreHtml;
-      var speech = $("nbSpeechMode");
-      try { speech.value = localStorage.getItem("bd-ai-speech") === "off" ? "off" : "ai"; } catch (e) {}
-      speech.onchange = function () {
-        try { if (speech.value === "off") localStorage.setItem("bd-ai-speech", "off"); else localStorage.removeItem("bd-ai-speech"); } catch (e) {}
-        aiCheckHealth();
-      };
+      [["nbSpeechMode", "bd-ai-speech"], ["nbAiSortMode", "bd-ai-sort"]].forEach(function (m) {
+        var pick = $(m[0]);
+        pick.value = lsGet(m[1]) === "off" ? "off" : "ai";
+        pick.onchange = function () { lsSet(m[1], pick.value === "off" ? "off" : null); aiCheckHealth(); };
+      });
       var pause = $("nbVoicePause");
       var src = $("voicePause");
       if (pause) {

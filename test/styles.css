@@ -2290,6 +2290,7 @@ html[data-nb-page="settings"] #addingTo,
 html[data-nb-page="settings"] .input-area,
 html[data-nb-page="settings"] #micStatus,
 html[data-nb-page="settings"] #aiRetry,
+html[data-nb-page="settings"] #bdSortConfirm,
 html[data-nb-page="settings"] .controls,
 html[data-nb-page="settings"] .finish-row,
 html[data-nb-page="settings"] #howTo:not(.as-sheet),
@@ -3308,3 +3309,9 @@ html[data-theme="warm"] .ob-chip:not(.on),
 html[data-theme="warm"] .nb-switch input:not(:checked) + span { background-color: #d9d5cc; }
 /* The welcome talks about the writing box, so it never covers it. */
 html.nb-notebook[data-theme="warm"] .bd-intro-sheet { top: auto !important; bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important; }
+/* v54: "Where should these go?" sits in the page under the mic, in each look's own sheet colors. */
+#bdSortConfirm { position: static; transform: none; width: auto; margin: 6px 0 14px; box-shadow: none; text-align: left; }
+#bdSortConfirm .sort-group { margin: 0 0 14px; overflow-wrap: anywhere; }
+#bdSortConfirm small { font-size: 13px; opacity: 0.75; }
+#bdSortConfirm ul { margin: 4px 0 8px; padding-left: 20px; }
+#bdSortConfirm select { width: 100%; min-height: 44px; font-size: 16px; }
