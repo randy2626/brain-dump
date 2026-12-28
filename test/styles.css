@@ -1726,6 +1726,7 @@ html[data-theme="warm"] { padding: calc(10px + env(safe-area-inset-top, 0px)) ca
 /* Fix 8: dump box sits right under the title; quiet status line under it */
 #micStatus { text-align: center; font-size: 13px; color: #888; min-height: 18px; margin: -8px 0 8px; }
 html #micStatus:empty { min-height: 0 !important; margin: 0; }
+#aiRetry, #aiNotes { text-align: center; margin: 2px 0 10px; }
 /* Warm: phone-readable status line, room for two lines, nothing reserved when empty. */
 html[data-theme="warm"] #micStatus:not(:empty) { font-size: 15px; line-height: 1.45; min-height: 0; margin: 2px 0 10px; padding: 0 4px; white-space: normal; overflow-wrap: break-word; }
 @media (max-width: 480px) {
@@ -2288,6 +2289,7 @@ html.nb-notebook.nb-compare-open #nbTocBackdrop { display: none !important; }
 html[data-nb-page="settings"] #addingTo,
 html[data-nb-page="settings"] .input-area,
 html[data-nb-page="settings"] #micStatus,
+html[data-nb-page="settings"] #aiRetry,
 html[data-nb-page="settings"] .controls,
 html[data-nb-page="settings"] .finish-row,
 html[data-nb-page="settings"] #howTo:not(.as-sheet),

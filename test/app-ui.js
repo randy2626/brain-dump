@@ -1,4 +1,4 @@
-// Brain Dump TEST v51 (Dec 21 2026)
+// Brain Dump TEST v52 (Dec 27 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -100,7 +100,7 @@ if (window.SpeechRecognition || window.webkitSpeechRecognition) {
     }
     if (IS_IOS) maybeShowMicTip();
   };
-} else {
+} else if (!aiSpeechOn()) {
   setStatus(UNSUPPORTED_VOICE_MSG);
 }
 
@@ -185,6 +185,7 @@ function syncCaptureMicUI() {
 }
 
 function stopMic() {
+  if (aiMic) { stopAiMic(); return; }
   userWantsListening = false;
   fatalVoiceError = false;
   if (voiceRestartTimer) { clearTimeout(voiceRestartTimer); voiceRestartTimer = null; }
@@ -195,6 +196,7 @@ function stopMic() {
 }
 
 function startMic() {
+  if (aiMic || aiSpeechOn()) return startAiMic();
   if (!recognition) { setStatus(UNSUPPORTED_VOICE_MSG); return false; }
   if (userWantsListening || listening) return true;
   fatalVoiceError = false;
@@ -241,6 +243,7 @@ async function startMicWithPermission() {
     const tip = $('bdCapTip');
     if (tip) tip.hidden = true;
   }
+  if (aiMic || aiSpeechOn()) return startMic(); // opens the mic itself, so the phone asks once
   const access = await ensureMicAccess();
   if (!access.ok && access.state === 'denied') {
     const msg = voiceErrorInfo('not-allowed').msg;
@@ -254,10 +257,270 @@ async function startMicWithPermission() {
 }
 
 function toggleMic() {
-  if (!recognition) return setStatus(UNSUPPORTED_VOICE_MSG);
   if (userWantsListening || listening) stopMic();
+  else if (!recognition && !aiSpeechOn()) setStatus(UNSUPPORTED_VOICE_MSG);
   else startMicWithPermission();
 }
+
+// ---- v52 AI speech: record the mic in short whole clips, send each to be written down, file the words in the order said. ----
+const AI_SPEECH_URL = 'https://app.highcaliberiowa.com/bd-ai/';
+const AI_SEG = { min: 6000, max: 40000, quiet: 1200, session: 600000 }; // ms
+let aiMic = null;      // the main mic's recording, until its last clip is handed over
+let aiField = null;    // a dictation field's recording
+let aiClips = [];      // clips not filed yet, in the order said: { blob, state: 'sending' | 'ready' | 'failed', text }
+let aiHeard = false;   // some words came back since the mic was last idle
+let aiFails = 0;       // clips in a row that failed even after their retry
+let aiChecked = false;
+
+function aiCheckHealth() {
+  if (aiChecked || !aiSpeechOn()) return;
+  aiChecked = true;
+  fetch(AI_SPEECH_URL + 'health').then(r => r.ok ? r.json() : null).catch(() => null)
+    .then(j => { if (!j || j.speech !== true) aiSpeechDown = true; });
+}
+aiCheckHealth();
+
+// Opens the mic and records. o: { once: one clip only, onLive(), onClip(blob), onEnd(errorName) }. onEnd always comes, once.
+function aiRecord(o) {
+  let stream = null, rec = null, ctx = null, meter = null, buf = null, tick = 0, seg = null;
+  let stopped = false, ended = false, meterWorks = false, floor = 1, lastLoud = 0, began = 0;
+  const onHide = () => { if (document.hidden) stop(); };
+  function end(err) {
+    if (ended) return;
+    stopped = ended = true;
+    clearInterval(tick);
+    document.removeEventListener('visibilitychange', onHide);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (ctx) ctx.close().catch(() => {});
+    o.onEnd(err || '');
+  }
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(tick);
+    if (!rec || rec.state === 'inactive') { end(); return; }
+    rec.stop();
+    setTimeout(end, 3000); // in case the phone never says the last clip is done
+  }
+  function startClip() {
+    const type = ['audio/webm;codecs=opus', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
+    const r = new MediaRecorder(stream, Object.assign({ audioBitsPerSecond: 32000 }, type ? { mimeType: type } : {}));
+    const mine = { start: Date.now(), heard: false }, chunks = [];
+    r.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    r.onstop = () => {
+      // Skipped only when a meter that really works heard nothing.
+      if (chunks.length && (mine.heard || !meterWorks)) o.onClip(new Blob(chunks, { type: r.mimeType || chunks[0].type || 'audio/mp4' }));
+      if (r === rec) end(); // the last clip, or the phone took the mic away (a call)
+    };
+    r.start();
+    rec = r; seg = mine;
+  }
+  function watch() {
+    const now = Date.now(), len = now - seg.start;
+    let quiet = false;
+    if (meter && ctx.state === 'running') {
+      meter.getFloatTimeDomainData(buf);
+      const level = Math.sqrt(buf.reduce((sum, v) => sum + v * v, 0) / buf.length);
+      if (level > 0) meterWorks = true;
+      if (level > 0.006) seg.heard = true;
+      floor = Math.max(0.002, Math.min(level, floor * 1.005)); // follows the room's own noise
+      if (level > Math.max(0.01, floor * 2.5)) lastLoud = now;
+      quiet = meterWorks && now - lastLoud >= AI_SEG.quiet;
+    } else { seg.heard = true; lastLoud = now; }
+    if (o.once ? len >= AI_SEG.max : now - began >= AI_SEG.session) { stop(); return; }
+    if (o.once || !(len >= AI_SEG.max || (quiet && len >= AI_SEG.min))) return;
+    const done = rec;
+    try { rec = null; done.stop(); startClip(); } catch (e) { rec = done; stop(); }
+  }
+  document.addEventListener('visibilitychange', onHide);
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(s => {
+    stream = s;
+    if (ended) { s.getTracks().forEach(t => t.stop()); return; }
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      ctx.resume().catch(() => {});
+      const node = ctx.createAnalyser();
+      node.fftSize = 2048;
+      buf = new Float32Array(node.fftSize);
+      node.getFloatTimeDomainData(buf);
+      ctx.createMediaStreamSource(s).connect(node);
+      meter = node;
+    } catch (e) { meter = null; }
+    began = lastLoud = Date.now();
+    startClip();
+    tick = setInterval(watch, 100);
+    micReadyThisSession = true;
+    if (o.onLive) o.onLive();
+  }).catch(e => end((e && e.name) || 'error'));
+  return { stop };
+}
+
+// Resolves to the words. One quiet retry; a used-up day (429) is not retried.
+function aiTranscribe(blob, again) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 35000);
+  return fetch(AI_SPEECH_URL + 'transcribe', { method: 'POST', headers: { 'Content-Type': blob.type, 'X-BD-Client-Id': friendClientId() }, body: blob, signal: ctl.signal })
+    .then(r => { if (r.ok) return r.json(); throw new Error(r.status === 429 ? 'cap' : 'upload'); })
+    .then(j => { if (!j || !j.ok) throw new Error('upload'); aiFails = 0; return String(j.text || '').trim(); })
+    .finally(() => clearTimeout(timer))
+    .catch(e => {
+      if (e.message !== 'cap' && !again) return new Promise(ok => setTimeout(ok, 800)).then(() => aiTranscribe(blob, true));
+      aiFails += 1;
+      if (e.message === 'cap' || aiFails >= 2) aiSpeechDown = true;
+      throw e;
+    });
+}
+
+function aiSay(msg) {
+  setStatus(msg);
+  if (captureOpen && $('bdCapStatus')) $('bdCapStatus').textContent = msg;
+}
+
+function aiSend(clip) {
+  clip.state = 'sending';
+  aiTranscribe(clip.blob).then(text => { clip.text = text; clip.state = 'ready'; }, () => { clip.state = 'failed'; }).then(aiDeliver);
+}
+
+// Files whatever is ready, strictly in order: a failed clip holds back the ones after it, so "scratch that" never hits the wrong to-do.
+function aiDeliver() {
+  while (aiClips.length && aiClips[0].state === 'ready') {
+    let text = aiClips.shift().text;
+    if (!text) continue;
+    aiHeard = true;
+    if (endsMidSentence(text)) text = text.replace(/[\s.…]+$/, ''); // cut mid-thought: the rest is in the next clip
+    queueFinalTranscript(text);
+    if ((aiMic || aiClips.length) && voiceBuffer && looksIncomplete(voiceBuffer)) armVoiceTimer(AI_SEG.max + 20000);
+  }
+  aiShowRetry();
+  if (aiMic || userWantsListening || listening) return;
+  if (aiClips.some(c => c.state === 'sending')) { aiSay('Writing that down…'); return; }
+  flushVoiceBuffer();
+  if (!aiHeard && !aiClips.length) aiSay("Didn't catch that. Tap the mic to try again.");
+  else {
+    if (micStatus.textContent === 'Writing that down…') setStatus('');
+    const cap = $('bdCapStatus');
+    if (cap && /^(Writing that down|Listening)…$/.test(cap.textContent)) cap.textContent = '';
+  }
+}
+
+function aiRetry() {
+  const failed = aiClips.filter(c => c.state === 'failed');
+  failed.forEach(aiSend);
+  if (failed.length) aiDeliver();
+}
+
+// The lines that keep a recording from getting lost. Each stays until the words are in.
+function aiLine(id, spot, msg, label, go) {
+  let el = $(id);
+  if (!msg) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('p');
+    el.id = id;
+    el.className = 'nb-quiet';
+    el.setAttribute('role', 'status');
+    el.innerHTML = '<span></span> <button type="button" class="secondary"></button>';
+  }
+  const btn = el.querySelector('button');
+  el.firstChild.textContent = msg;
+  btn.textContent = label;
+  btn.onclick = go;
+  if (spot.nextElementSibling !== el) spot.after(el);
+}
+const AI_KEPT = 'Couldn’t write that down yet. Your recording is still here.';
+function aiShowRetry() {
+  aiLine('aiRetry', (captureOpen && $('bdCapStatus')) || micStatus, aiClips.some(c => c.state === 'failed') && AI_KEPT, 'Try again', aiRetry);
+}
+
+function startAiMic() {
+  if (aiMic) return Promise.resolve(userWantsListening);
+  if (aiField) aiField.stop();
+  if (!aiClips.length) aiHeard = false;
+  userWantsListening = true;
+  listening = true;
+  micBtn.textContent = '⏹';
+  micBtn.setAttribute('aria-label', 'Stop listening');
+  micBtn.classList.add('listening');
+  syncCaptureMicUI();
+  aiSay('Starting the mic…');
+  return new Promise(started => {
+    aiMic = aiRecord({
+      onLive: () => { aiSay('Listening…'); aiRetry(); started(true); },
+      onClip: blob => { const clip = { blob }; aiClips.push(clip); aiSend(clip); },
+      onEnd: err => {
+        aiMic = null;
+        userWantsListening = false;
+        resetMicUI(false);
+        started(false);
+        aiDeliver();
+        if (err) aiSay(aiMicError(err));
+        else if (IS_IOS) maybeShowMicTip();
+      }
+    });
+  });
+}
+function stopAiMic() {
+  userWantsListening = false;
+  resetMicUI(false);
+  aiSay('Writing that down…');
+  aiMic.stop();
+}
+function aiMicError(name) { return voiceErrorInfo(/NotAllowed|Security/.test(name) ? 'not-allowed' : 'audio-capture').msg; }
+
+// Dictation clips whose words aren't in their box yet: { blob, id, state: 'sending' | 'ready' | 'failed', text }
+let aiNotes = [];
+function aiSendNote(note) {
+  note.state = 'sending';
+  return aiTranscribe(note.blob).then(text => {
+    note.text = text;
+    note.state = 'ready';
+    if (!text) showVoiceToast("Didn't catch that. Tap the mic to try again.");
+  }, () => {
+    note.state = 'failed';
+    showVoiceToast.label = 'Try again';
+    showVoiceToast(AI_KEPT, aiRetryNotes);
+  }).then(aiFileNotes);
+}
+function aiRetryNotes() { aiNotes.filter(n => n.state === 'failed').forEach(aiSendNote); }
+
+// Puts ready words in their box as it is on the page now. If that box is closed, they wait in a line at the top.
+function aiFileNotes() {
+  aiNotes = aiNotes.filter(n => {
+    if (n.state !== 'ready') return true;
+    const box = $(n.id), open = box && !box.closest('[style*="display: none"]');
+    if (n.text && open) addWords(box, n.text);
+    return n.text && !open;
+  });
+  const kept = aiNotes.find(n => n.state === 'ready');
+  if (kept) {
+    aiLine('aiNotes', $('welcome'), 'That box closed before your words were in: “' + kept.text + '”. Open it again and they’ll go in.', 'Add to my list', () => {
+      aiNotes = aiNotes.filter(n => n !== kept);
+      addItem(kept.text, { keepInput: true });
+      aiFileNotes();
+    });
+  } else aiLine('aiNotes', $('welcome'), aiNotes.some(n => n.state === 'failed') && AI_KEPT, 'Try again', aiRetryNotes);
+}
+
+// One recording into a field: tap to start, tap again to stop.
+function aiDictate(btn, field) {
+  if (aiField) aiField.stop();
+  let note = null;
+  const look = (icon, on) => { btn.textContent = icon; btn.classList.toggle('listening', on); btn.disabled = icon === '…'; };
+  look('⏹', true);
+  const rec = aiField = aiRecord({
+    once: true,
+    onClip: blob => { note = { blob, id: field.id }; aiNotes.push(note); },
+    onEnd: err => {
+      if (aiField === rec) aiField = null;
+      btn.aiStop = null;
+      look('🎤', false);
+      if (note) { look('…', false); aiSendNote(note).then(() => look('🎤', false)); }
+      else showVoiceToast(err ? aiMicError(err) : "Didn't catch that. Tap the mic to try again.");
+    }
+  });
+  btn.aiStop = rec.stop;
+}
+
+// Coming back to the app: clips the phone cut off while it was in the background get another go.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { aiRetry(); aiRetryNotes(); } });
 
 function ensureCaptureUI() {
   if ($('bdCapture')) return $('bdCapture');
@@ -322,6 +585,7 @@ function openCapture(opts) {
   captureOpen = true;
   document.documentElement.classList.add('bd-capturing');
   syncCaptureMicUI();
+  aiShowRetry();
   const input = $('bdCapInput');
   if (opts.focusInput && input) input.focus();
   if (opts.autoStart) {
@@ -343,6 +607,7 @@ function closeCapture() {
   const el = $('bdCapture');
   if (el) el.hidden = true;
   if (userWantsListening || listening) stopMic();
+  aiShowRetry();
   if (isCaptureUrl()) {
     try {
       const u = new URL(location.href);
@@ -1612,7 +1877,10 @@ render();
         moreHtml += '<p class="nb-quiet">Check-ins and the weekly recap use this same voice. They’re still off until you flip those switches above.</p>';
       }
       moreHtml += '<section class="nb-sec"><h2>Voice</h2>' +
-        '<p class="nb-sec-lead">Talk into the dump box on any page. This only sets how long to wait after you pause before saving a thought.</p>' +
+        '<p class="nb-sec-lead">Talk into the dump box on any page. Pick how it listens, and how long to wait after you pause before saving a thought.</p>' +
+        '<div class="nb-field"><label for="nbSpeechMode">Listening</label>' +
+        '<select id="nbSpeechMode"><option value="ai">Sharper listening (AI)</option><option value="off">Phone’s built-in listening</option></select></div>' +
+        '<p class="nb-quiet">Sharper listening sends the recording to be written down and doesn’t keep it.</p>' +
         '<div class="nb-field"><label for="nbVoicePause">Voice pause</label>' +
         '<select id="nbVoicePause">' +
         '<option value="0">Off — save as soon as a thought is recognized</option>' +
@@ -1642,6 +1910,12 @@ render();
         '<p class="nb-quiet" id="nbInstallHint"></p>' +
         "</section>";
       more.innerHTML = moreHtml;
+      var speech = $("nbSpeechMode");
+      try { speech.value = localStorage.getItem("bd-ai-speech") === "off" ? "off" : "ai"; } catch (e) {}
+      speech.onchange = function () {
+        try { if (speech.value === "off") localStorage.setItem("bd-ai-speech", "off"); else localStorage.removeItem("bd-ai-speech"); } catch (e) {}
+        aiCheckHealth();
+      };
       var pause = $("nbVoicePause");
       var src = $("voicePause");
       if (pause) {

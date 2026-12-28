@@ -1,4 +1,4 @@
-// Brain Dump TEST v51 (Dec 22 2026)
+// Brain Dump TEST v52 (Dec 27 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -747,26 +747,40 @@ function renderWhy() {
   $('whyEdit').onclick = openSettings;
 }
 
-// Single-shot dictation into a field. Hidden when the browser has no speech recognition.
+// v52: AI speech is the default; the phone's built-in speech is the fallback. aiSpeechDown: not available for the rest of this visit.
+var aiSpeechDown; // var, unset: this can be asked before this line runs
+function aiSpeechOn() {
+  let mode = '';
+  try { mode = localStorage.getItem('bd-ai-speech') || ''; } catch (e) {}
+  if (aiSpeechDown || mode === 'off' || (navigator.webdriver && mode !== 'force')) return false;
+  return !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && navigator.onLine !== false;
+}
+
+function addWords(field, text) {
+  if (text) field.value = (field.value ? field.value.replace(/\s+$/, '') + ' ' : '') + text;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+// Single-shot dictation into a field. Hidden when there is no way to turn speech into words here.
 function attachDictation(btn, field) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { btn.style.display = 'none'; return; }
+  if (!SR && !aiSpeechOn()) { btn.style.display = 'none'; return; }
+  setTimeout(() => aiFileNotes(), 0); // words kept for this box go in once drawing is done (Settings draws more than once)
   btn.onclick = () => {
+    if (btn.aiStop) { btn.aiStop(); return; }
+    const ai = aiSpeechOn();
+    if (!SR && !ai) { showVoiceToast(UNSUPPORTED_VOICE_MSG); return; }
     let wasListening = false;
-    try { if (typeof recognition !== 'undefined' && recognition && (userWantsListening || listening)) { wasListening = true; micBtn.click(); } } catch (e) {}
+    try { if (userWantsListening || listening) { wasListening = true; micBtn.click(); } } catch (e) {}
+    // Give the main mic a moment to let go (iPhone reports "mic not available" if both grab it at once).
+    const soon = go => { if (wasListening) setTimeout(go, 350); else go(); };
+    if (ai) { soon(() => aiDictate(btn, field)); return; }
     const r = new SR();
     r.lang = 'en-US'; r.interimResults = false; r.continuous = false;
     btn.classList.add('listening'); btn.textContent = '⏹';
-    r.onresult = e => {
-      const text = [...e.results].map(x => x[0].transcript).join(' ').trim();
-      if (text) field.value = (field.value ? field.value.replace(/\s+$/, '') + ' ' : '') + text;
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    };
+    r.onresult = e => addWords(field, [...e.results].map(x => x[0].transcript).join(' ').trim());
     const stop = () => { btn.classList.remove('listening'); btn.textContent = '🎤'; };
     r.onend = stop; r.onerror = stop;
-    // Give the main mic a moment to let go (iPhone reports "mic not available" if both grab it at once).
-    const go = () => { try { r.start(); } catch (e) { stop(); } };
-    if (wasListening) setTimeout(go, 350); else go();
+    soon(() => { try { r.start(); } catch (e) { stop(); } });
   };
 }
 
