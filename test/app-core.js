@@ -1,4 +1,4 @@
-// Brain Dump TEST v52 (Dec 27 2026)
+// Brain Dump TEST v53 (Dec 27 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -4175,6 +4175,7 @@ let networkVoiceErrors = 0;
 let voiceRestartTimer = null;
 let voiceBuffer = '';
 let voiceBufferTimer = null;
+let voiceBufferAi = false; // the waiting words came from AI speech, so they are sorted its way
 const DEFAULT_VOICE_PAUSE_MS = 2500;
 // v44: a thought that stops mid-sentence ("…I need you to", "…job 58 I") waits this long for the rest before it is saved.
 const VOICE_INCOMPLETE_WAIT_MS = 7000;
@@ -4502,12 +4503,15 @@ function flushVoiceBuffer() {
   if (voiceBufferTimer) { clearTimeout(voiceBufferTimer); voiceBufferTimer = null; }
   const text = voiceBuffer.trim();
   voiceBuffer = '';
-  if (text) handleVoice(text);
+  const file = voiceBufferAi ? handleAiTalk : handleVoice;
+  voiceBufferAi = false;
+  if (text) file(text);
 }
 
 function queueFinalTranscript(text) {
   text = String(text || '').trim();
   if (!text) return;
+  voiceBufferAi = false; // built-in speech carries on from here
   const pause = getVoicePauseMs();
   if (!pause) { handleVoice(text); return; }
   if (voiceBuffer && isBareScratch(text)) {
@@ -5296,7 +5300,7 @@ function splitVoiceList(t) {
     if (things && !verb && things.length < 3) return null; // "beer and ice" with no verb stays one
     return things ? things.map(v => toActionText(v) + (d.due && d.phrase ? ' ' + d.phrase : '')) : null;
   }
-  const bits = rest.split(/\s*,\s*(?:and\s+)?|\s*,?\s+and\s+/).map(v => v.trim()).filter(Boolean);
+  const bits = rest.split(/\s*,(?!\d{3}\b)\s*(?:and\s+)?|\s*,?\s+and\s+/).map(v => v.trim()).filter(Boolean);
   if (!(bits.length >= 3 || (verb && bits.length >= 2)) || !bits.every(plainListPiece)) return null;
   // No shopping verb: only a list of things ("milk, eggs, bread"), not "wash windows, gutters and siding".
   if (!verb && wordCount(bits[0]) > 1 && !PAGE_GUESS[1].words.test(bits[0])) return null;
@@ -5456,12 +5460,16 @@ function splitBreath(raw) {
 }
 
 function handleVoice(raw) {
-  const top = voiceDepth === 0;
-  const runOn = top ? splitBreath(raw) : [];
+  const runOn = voiceDepth === 0 ? splitBreath(raw) : [];
   if (runOn.length > 1) { runOn.forEach(p => handleVoice(p)); return; }
+  voiceTalk(() => handleVoiceInner(fixSpokenCorrections(raw)));
+}
+// Runs one stretch of talk; what it skipped is offered back once, at the end.
+function voiceTalk(file) {
+  const top = voiceDepth === 0;
   if (top) { voiceMade = []; dumpSkipped = []; }
   voiceDepth++;
-  try { handleVoiceInner(fixSpokenCorrections(raw)); }
+  try { file(); }
   finally {
     voiceDepth--;
     if (top && dumpSkipped.length) {
@@ -5471,6 +5479,188 @@ function handleVoice(raw) {
       showVoiceToast('Skipped ' + said.map(shortQuote).join(', '), () => { said.forEach(s => addItem(toActionText(s), { keepInput: true })); setStatus('Added back'); }, 8000);
     }
   }
+}
+
+// ---- v53 AI speech comes back as several punctuated sentences per clip. Each one is its own thought, unless it only leads into
+// the next one ("Another idea.") or talks about the to-do before it ("They're bald as hell."). AI clips only. ----
+const AI_VENT_RE = /\b(?:pain in the (?:ass|butt|neck)|bullshit|annoying|ridiculous|(?:driving|drives) me (?:nuts|crazy|insane|up the wall)|killing me|sucks|piss(?:es|ing|ed) me off|(?:sick|tired) of|way too much|i hate)\b/i;
+const AI_SIDE_RE = /^(?:(?:(?:my|the)\s+)?(?:coffee|caffeine)(?:'s| is)(?: \w+)? (?:kicking|cold|gone|working)\b.*|(?:my|the) phone(?:'s| is| keeps) (?:buzzing|ringing|blowing up|dying|going off)\b.*|what (?:was|am) i\b.*|(?:just )?(?:one|a|give me a) (?:sec|second|minute|moment)|(?:yep|yes|no|nope|good|cool|perfect|great|thanks|thank you|sorry|seriously|honestly|oh yeah|wait|actually|well)|i'm (?:so |really )?(?:tired|exhausted|beat|hungry|starving|freezing)|it's (?:raining|snowing|freezing|cold|hot)(?: out(?:side)?)?)$/i;
+// Starts by pointing back: "it…", "they…", "that's…", "mine are…", "the old one is…".
+const AI_FOLLOW_RE = /^(?:(?:and|but|because|cause)\s+)?(?:(?:it|they|he|she)\b|(?:that|this|these|those|we)(?:'s|'re|'ve)\b|(?:that|this|these|those)(?:\s+one)?\s+(?:is|was|are|were|has|have|needs?|will|looks?|sounds?|smells?)\b|we\s+(?:are|have been)\b|mine\s+(?:is|are)\b|the\s+(?:old|other|last|current)\s+one\b)/i;
+const AI_FORGET_RE = /^(?:please\s+)?(?:(?:(?:don't let me|don't|i can't|can't) forget(?: about)?|remind me about) (?:that|it|this)(?: one)?|don't forget)$/i;
+const AI_MOVE_RE = /^(?:that|it|this)(?:\s+one)?\s+(?:goes|belongs|should (?:go|be)|needs to go|can go)\s+(?:in|on|under|to|into|with)\s+(.+)$/i;
+// "We've got to the lake": a place, not something to do.
+const AI_PLACE_RE = /^(?:[A-Z\d]|(?:the|an?|my|our|your|his|her|their|its|this|that|these|those|some|another|home|town|work(?!\s+(?:on|out|up|with|through)))(?![\w-]))/;
+// "We're going to…" is only a to-do when a verb we know follows; "going to urgent care" or "to book club" stays as said.
+const AI_GOING_RE = new RegExp('^(?!(?:book|print|sign|mail|call|file|check)\\s+(?:club|fair|shop|store|room|cent(?:er|re)|signing)\\b)(?:' + TODO_VERB_SRC +
+  '|start|stop|hire|update|make|plan|figure\\s+out|work\\s+(?:on|out|up|with|through)|try|see|find|need|have\\s+to|paint|build|mow|rent|sell|move|remove|repair|renew|wash|plant|cook|bake|visit|review|prepare|pack|give|get\\s+rid|do|use|keep|switch|change|let|talk|discuss|apply|register|donate|cut|dig|pour|tear|trim|rake|winterize|research)\\b(?!-)');
+let aiTail = null;      // the to-do the last sentence was about; null after side talk
+let aiMade = [];        // the to-dos the last sentence made ("Put those in Errands.")
+let aiTookBack = false; // the last sentence was "never mind…", so "delete that" right after it means the same to-do
+
+function aiNewThought(s) { return startsTodo(s) || COMMANDISH_RE.test(stripLeadTalk(s)) || AI_FOLLOW_RE.test(stripLeadTalk(s)); }
+function aiLeadsIn(s) {
+  const t = stripLeadTalk(s), idea = (t + ', x').match(SOMEDAY_LEAD_RE);
+  return DATE_ONLY_RE.test(t) || (LABEL_RE.test(t) && !startsTodo(t)) || (!!idea && idea[0].length === t.length + 2); // nothing but the lead-in
+}
+// Ends the way a finished thought does, so it can be filed before the next clip is in.
+function aiFinished(s) { return /[!?]$/.test(s) || (/\.$/.test(s) && (!endsMidSentence(s) || /\bwas i\.$/i.test(s)) && !aiLeadsIn(s)); }
+
+function aiSentences(text) {
+  const out = [];
+  String(text || '').replace(/[‘’]/g, "'")
+    .replace(/\b([AaPp])\.\s?[Mm]\.(?=(\s+[A-Z]|\s*$)?)/g, (m, a, end) => a + 'm' + (end === undefined ? '' : '.')) // "3 p.m. on Friday"
+    .replace(/;\s+([^;]*)/g, (m, rest) => (startsTodo(rest) ? '. ' : ', ') + rest)
+    .replace(/([.!?…]+["”)]*)\s+/g, '$1\n').split('\n').forEach(s => {
+      s = s.trim();
+      const k = out.length - 1, prev = out[k] || '';
+      if (!s) return;
+      const title = /(?:^|\s)(?:dr|mr|mrs|ms|vs|approx)\.$/i.test(prev) || (/(?:^|\s)no\.$/i.test(prev) && /^\d/.test(s));
+      const short = /(?:^|\s)(?:st|ave|rd|blvd|jr|sr|etc|[A-HJ-Z])\.$/i.test(prev) || (/\d\s*[ap]m\.$/i.test(prev) && DAY_OR_MONTH_RE.test(s.split(/\s/)[0]));
+      if (title || ((short || (/^[a-z]/.test(s) && /[.…]$/.test(prev))) && !aiNewThought(s))) {
+        out[k] = (title || /\b(?:st|ave|rd|blvd|jr|sr)\.$/i.test(prev) ? prev : prev.replace(/[.…]+$/, '')) + ' ' + s;
+      } else out.push(s);
+    });
+  return out;
+}
+
+function handleAiTalk(text) {
+  const said = aiSentences(text);
+  voiceTalk(() => {
+    for (let k = 0; k < said.length; k++) {
+      let s = said[k];
+      const bare = stripLeadTalk(s), prev = dumpPrev();
+      if (aiLeadsIn(s)) {
+        // "Call the dentist. Tomorrow." is that to-do's day; "Tomorrow. Call the dentist." and "Another idea. Start a…" go with what follows.
+        if (DATE_ONLY_RE.test(bare) && prev && prev.id === aiTail && !prev.due) { aiSetDue(prev, bare); continue; }
+        if (k + 1 < said.length && !COMMANDISH_RE.test(stripLeadTalk(said[k + 1]))) { said[k + 1] = bare + ', ' + said[k + 1]; continue; }
+      }
+      // "Send the invoice Monday and attach the photos to that invoice": the second half is about the first.
+      const back = s.match(/^(.+?)\s+and\s+([a-z]+\s.*\b(?:to|with|on|for|at|in)\s+(?:that|this|the same)\s+\w+.*)$/i);
+      if (back && startsTodo(back[1]) && backrefFits({ text: back[1] }, back[2])) { s = back[1] + '.'; said.splice(k + 1, 0, 'And ' + back[2]); }
+      aiSentence(s);
+    }
+  });
+}
+function aiSetDue(it, said) {
+  const d = parseDuePhrase('xx ' + said, new Date(bdNow()));
+  if (!d.due) return false;
+  it.due = d.due.toISOString(); it.dueText = d.phrase;
+  save(); render();
+  return true;
+}
+// A whole number as said: "34", "3:30", "2,500", "$42.50", "four".
+const AI_NUM_SRC = '(?:\\$|\\b)(?:\\d{1,2}:\\d{2}|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|(?:' + Object.keys(WORD_NUMS).join('|') + ')\\b)';
+// Words that end "bags of…" / "red bricks for…": what comes after them is not the thing being counted.
+const AI_UNIT_SRC = "(?:(?!(?:of|for|from|at|to|with|on|in|by|before|after|about|near|and|or|so|because|since|if|when|but|then|the|an?|my|our|your|that|this|next|today|tonight|tomorrow|\\w+day|it|i|we|they|he|she)\\b)[a-z][a-z'-]*)";
+const AI_UNITS_RE = new RegExp('^\\s+(' + AI_UNIT_SRC + '(?:\\s+' + AI_UNIT_SRC + ')*)(?![\\w\'])', 'i');
+// "Make that 12 bags by Friday." The number it is about: the one with the same unit, else the last of the same kind (time, money),
+// else money for a plain number ("$50 at 3:00. Make that 60."), else the last one. The rest of the words count too: a day is the
+// due date, "for the porch" joins the to-do, "and call Bob" is its own to-do, and anything else is kept as a note.
+function aiSwapNumber(it, said) {
+  const got = said.match(new RegExp('^(' + AI_NUM_SRC + ')(?:\\s*([ap]m)\\b)?(?!\\w)(.*)$', 'i'));
+  const found = [...it.text.matchAll(new RegExp(AI_NUM_SRC, 'gi'))].reverse();
+  if (!got || !found.length) return false;
+  const num = got[1], ap = got[2] || '';
+  let tail = got[3], next = '';
+  const more = tail.match(new RegExp('^(.*?)[\\s,]+(?:(?:and|then|also|so)\\s+)+((?:' + TODO_VERB_SRC + '|' + INTENT_SRC + '|make\\s+(?:it|that))\\b.*)$', 'i'));
+  if (more) { tail = more[1]; next = more[2]; }
+  tail = tail.replace(new RegExp('[\\s,]+not\\s+' + AI_NUM_SRC + '(?:\\s+' + AI_UNIT_SRC + ')?', 'i'), '').replace(/(?:[\s,]+(?:instead|please|actually|sorry|though))+$/i, '');
+  let d = parseDuePhrase('xx' + (/^[\s,]/.test(tail) ? tail : ' ' + tail), new Date(bdNow()));
+  if (!d.due) d = parseDuePhrase(tail.trim(), new Date(bdNow())); // "tomorrow for the crew"
+  if (d.due) tail = ' ' + d.text.replace(/^xx/, '').trim();
+
+  const after = m => it.text.slice(m.index + m[0].length);
+  const kind = (v, then) => (/:/.test(v) || /^\s*[ap]m\b/i.test(then || '') ? 'time' : /^\$/.test(v) ? 'money' : '');
+  const want = kind(num, ap), like = k => found.find(m => kind(m[0], after(m)) === k);
+  const units = want === 'time' ? null : tail.match(AI_UNITS_RE);
+  const stem = w => w.toLowerCase().split(/\s+/).pop().replace(/s$/, '');
+  const has = (text, w) => new RegExp('\\b' + stem(w) + 's?\\b', 'i').test(text);
+  const old = (units && found.find(m => has((after(m).match(AI_UNITS_RE) || [])[0] || '', units[1]))) || like(want) || (!want && like('money')) || found[0];
+  const was = kind(old[0], after(old)), money = was === 'money' && !want;
+  let rest = after(old);
+  if (ap) rest = ' ' + ap + rest.replace(/^\s*[ap]m\b/i, '');
+  if (units) {
+    tail = tail.slice(units[0].length);
+    const oldUnits = (rest.match(AI_UNITS_RE) || [])[0] || '';
+    // "10 mulch bags… 12 bags" keeps "mulch bags"; "10 bags… 12 boxes" and "10 red bags… 12 blue bags" change the words too.
+    if (!(money && /^(?:dollars|bucks)$/i.test(units[1])) && (/\s/.test(units[1]) || !has(it.text, units[1]) || (has(oldUnits, units[1]) && !/\S\s+\S/.test(oldUnits)))) rest = units[0] + rest.slice(oldUnits.length);
+  }
+  it.text = it.text.slice(0, old.index) + (money ? '$' : '') + num + rest;
+  if (d.due) {
+    if (it.dueText) it.text = it.text.replace(it.dueText, () => d.phrase); // "Meet Lee tomorrow at 3" must not keep the old day
+    it.due = d.due.toISOString(); it.dueText = d.phrase;
+  }
+  tail = tail.trim();
+  const joins = tail.match(/^(?:for|from|at|to|with|on|in|near|about|today|tonight|tomorrow|\w+day)\b/i);
+  if (joins && !new RegExp('\\b' + joins[0] + '\\b', 'i').test(it.text)) it.text += ' ' + tail; else addNote(it, tail);
+  save(); render();
+  if (next) aiSentence(next);
+  return true;
+}
+function aiSkip(s) { skipSaid(s); aiTail = null; }
+
+function aiSentence(s) {
+  // Small mishearings at the start: "O and the…" is "Oh, and the…"; "At gym Monday to Health" is "Add…" when Health is a page.
+  s = s.replace(/^O(?=[\s,])/, 'Oh');
+  const at = s.match(/^At\s+(.+)$/), add = at && parseAddToDest('Add ' + at[1]);
+  if (add && add.dest && destMatches(add.dest).length) s = 'Add ' + at[1];
+
+  // "We've got to order shingles" is a new to-do, not a remark about the last one. "We're going to the lake" is a trip, so it stays as said.
+  const we = s.match(/^((?:(?:and|but|so|oh|okay|also)[\s,]+)*)we(?:(?:'ve|\s+have)?\s+(?:got\s+to|gotta)|(?:'re|\s+are)\s+(going\s+to|gonna))\s+(.+)$/i);
+  const trip = !!we && (we[2] ? !AI_GOING_RE.test(we[3]) : AI_PLACE_RE.test(we[3]));
+  if (we && !trip) s = we[1] + 'I have to ' + we[3];
+
+  const bare = stripLeadTalk(s), prev = dumpPrev(), tookBack = aiTookBack;
+  const todo = startsTodo(s) || COMMANDISH_RE.test(bare) || new RegExp('\\b' + INTENT_SRC + '\\b', 'i').test(bare);
+  aiTookBack = false;
+  if (tookBack && isBareScratch(s)) return;
+  if (AI_FORGET_RE.test(bare)) return;
+
+  // Taking back: "Never mind, I already paid that one." / "Forget that."
+  const never = bare.match(/^(?:never ?mind|(?:forget|skip)(?: about)? (?:that|it|this)(?: one)?$)[\s,]*(.*)$/i);
+  if (never) {
+    const rest = never[1].replace(/^(?:that|it|this)(?: one)?$/i, '');
+    if (/^(?:the|my|about)\b/i.test(rest)) { aiSkip(s); return; } // "never mind the noise"
+    if (/^never ?mind$/i.test(bare) && !(prev && prev.id === aiTail)) return; // it was about the side talk, not the to-do
+    if (prev) retractPrev(normalizeName(prev.text).split(' ')[0], s);
+    aiTookBack = true; aiTail = null;
+    if (rest && startsTodo(rest)) aiSentence(rest);
+    return;
+  }
+  // Changing: "No, wait, make that 34 squares." / "Actually, make it Friday."
+  const fix = prev && bare.match(/^(?:(?:no|wait|sorry|actually)[\s,]+)*make\s+(?:that|it)\s+(.+)$/i);
+  if (fix) {
+    if (aiSwapNumber(prev, fix[1])) return;
+    if (parseDuePhrase('xx ' + fix[1], new Date(bdNow())).text === 'xx' && aiSetDue(prev, fix[1])) return;
+  }
+  // Its page: "That goes in Work." / "Put that in Home." (a capital means a page name, so it is made if it's new)
+  const goes = bare.match(AI_MOVE_RE), put = goes ? goes[1] : (bare.match(/^(?:[Pp]ut|[Ff]ile|[Ss]tick)\s+(?:that|it|this)(?:\s+one)?\s+(?:in|under)\s+([A-Z]\w*(?:\s+[A-Z]\w*)?)$/) || [])[1];
+  if (put && prev && (destMatches(put).length || !goes)) {
+    if (!destMatches(put).length) resolveCaptureDest(put, true);
+    handleVoice('Put that in ' + put); return;
+  }
+  const those = bare.match(/^(?:put|move|file|stick)\s+(?:those|these|them|all (?:of )?(?:that|those))\s+(?:in|on|under|to|into)\s+(?:(?:the|my|our)\s+)?(.+)$/i);
+  if (those && aiMade.length && destMatches(those[1]).length) {
+    const cat = pickRecentDest(destMatches(those[1]));
+    aiMade.forEach(it => { it.category = cat.name; it.color = cat.color; });
+    save(); render(); return;
+  }
+  // About the to-do before it: a note on it. Venting and small talk: skipped.
+  if (!todo && (AI_VENT_RE.test(bare) || AI_SIDE_RE.test(bare))) { if (AI_FOLLOW_RE.test(bare)) skipSaid(s); else aiSkip(s); return; }
+  if (prev && prev.id === aiTail && !trip && AI_FOLLOW_RE.test(bare) && !/\b(?:out of|low on)\b/i.test(bare)) {
+    const parts = splitThoughts(bare), cut = parts.findIndex((p, k) => k > 0 && startsTodo(p)); // "They're bald, so call the tire shop."
+    const about = cut > 0 ? parts.slice(0, cut).join(', ') : bare;
+    if (!prev.due && /\b(?:due|by|before)\b/i.test(about)) aiSetDue(prev, about);
+    addNote(prev, about); save(); render();
+    if (cut > 0) parts.slice(cut).forEach(p => aiSentence(p));
+    return;
+  }
+  const skipped = dumpSkipped.length, made = voiceMade.length;
+  handleVoice(/[.!?]$/.test(s) ? s : s + '.');
+  const now = dumpPrev();
+  if (voiceMade.length > made) aiMade = voiceMade.slice(made).filter(Boolean);
+  aiTail = !now || (dumpSkipped.length > skipped && voiceMade.length === made) ? null : now.id;
 }
 
 function handleVoiceInner(raw) {

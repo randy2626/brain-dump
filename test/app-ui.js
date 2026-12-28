@@ -1,4 +1,4 @@
-// Brain Dump TEST v52 (Dec 27 2026)
+// Brain Dump TEST v53 (Dec 27 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -386,9 +386,23 @@ function aiDeliver() {
     let text = aiClips.shift().text;
     if (!text) continue;
     aiHeard = true;
-    if (endsMidSentence(text)) text = text.replace(/[\s.…]+$/, ''); // cut mid-thought: the rest is in the next clip
-    queueFinalTranscript(text);
-    if ((aiMic || aiClips.length) && voiceBuffer && looksIncomplete(voiceBuffer)) armVoiceTimer(AI_SEG.max + 20000);
+    if (voiceBuffer) { // the start of this thought came in the clip before
+      const apart = !looksIncomplete(voiceBuffer) && !/[.!?]$/.test(voiceBuffer) && (startsTodo(text) || COMMANDISH_RE.test(stripLeadTalk(text)));
+      text = voiceBuffer + (apart ? '. ' : ' ') + text;
+      voiceBuffer = '';
+      voiceBufferAi = false;
+      armVoiceTimer(); // nothing is waiting now, so this only stops the old timer
+    }
+    if (aiMic || aiClips.length) {
+      const last = aiSentences(text).pop() || '';
+      if (last && !aiFinished(last)) { // cut mid-thought: the rest is in the next clip
+        text = aiSentences(text).slice(0, -1).join(' ');
+        voiceBuffer = endsMidSentence(last) ? last.replace(/[\s.…]+$/, '') : last;
+        voiceBufferAi = true;
+        armVoiceTimer(AI_SEG.max + 20000);
+      }
+    }
+    if (text) handleAiTalk(text);
   }
   aiShowRetry();
   if (aiMic || userWantsListening || listening) return;
