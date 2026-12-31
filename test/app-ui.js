@@ -1,4 +1,4 @@
-// Brain Dump TEST v54 (Dec 28 2026)
+// Brain Dump TEST v55 (Dec 30 2026)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -563,7 +563,7 @@ function sortShowCard() {
   el.className = 'kind-sheet ask-sheet';
   el.setAttribute('aria-label', 'Check where these go');
   el.innerHTML = '<div class="kind-title">Where should these go?</div>' + waiting.map((g, n) => {
-    const last = g.path[g.path.length - 1] || '', name = (g.path.length && !findCatCI(g.path[0]) ? 'New list: ' : '') + g.path.join(' ↳ ');
+    const last = g.path[g.path.length - 1] || '', name = (g.path.length && !findCatCI(g.path[0]) ? 'New page: ' : '') + g.path.join(' ↳ ');
     const opts = [['', name || 'Uncategorized']].concat(name ? [['Unsorted', 'Uncategorized']] : [],
       orderedCats().filter(o => !isUnsortedName(o.name) && !sameName(o.name, last)).map(o => [o.name, '\u00a0\u00a0\u00a0'.repeat(o.depth - 1) + (o.depth > 1 ? '↳ ' : '') + o.name]));
     return '<div class="sort-group"><b>' + esc(name || 'Not sure') + '</b>' + (g.why && !/^new list$/i.test(g.why) ? ' <small>' + esc(g.why) + '</small>' : '') +
@@ -918,7 +918,7 @@ function openCatSheet(name) {
     <button type="button" class="secondary" data-act="rename">✏️ Rename</button>
     <button type="button" class="secondary" data-act="color">Change color</button>
     ${canSub ? '<button type="button" class="secondary" data-act="sub">➕ Add subcategory</button>' : ''}
-    <button type="button" class="danger" data-act="delete">🗑 Delete category</button>
+    <button type="button" class="danger" data-act="delete">🗑 Delete page</button>
     <button type="button" class="secondary" data-act="close">Close</button>`;
   div.addEventListener('click', ev => {
     const b = ev.target.closest('button'); if (!b) return;
@@ -1702,7 +1702,8 @@ render();
     if (th && !x.trackers) th.style.display = "none";
     if (!x.friend || nbPage !== FRONT) {
       try { if (typeof hideNudge === "function") hideNudge(); } catch (e) {}
-      try { if (typeof hideFriend === "function") hideFriend(); } catch (e) {}
+      var card = $("friendCard"); // Help me start works with Friend off, so its card stays
+      if (nbPage !== FRONT || !card || !card.classList.contains("fc-starter")) try { if (typeof hideFriend === "function") hideFriend(); } catch (e) {}
     }
     root.classList.toggle("nb-simple", isSimple() && nbPage === FRONT);
   }
@@ -2086,10 +2087,10 @@ render();
         '<p class="nb-sec-lead">Talk into the dump box on any page. Pick how it listens, and how long to wait after you pause before saving a thought.</p>' +
         '<div class="nb-field"><label for="nbSpeechMode">Listening</label>' +
         '<select id="nbSpeechMode"><option value="ai">Sharper listening (AI)</option><option value="off">Phone’s built-in listening</option></select></div>' +
-        '<p class="nb-quiet">Sharper listening sends the recording to be written down and doesn’t keep it.</p>' +
+        '<p class="nb-quiet">Sharper listening sends the recording through our server to Google Gemini, which writes it down. We don’t save it, but Google may keep it and use it to improve its products. Please don’t say anything private.</p>' +
         '<div class="nb-field"><label for="nbAiSortMode">Sorting</label>' +
         '<select id="nbAiSortMode"><option value="ai">Smart sorting (AI)</option><option value="off">Instant rule sorting</option></select></div>' +
-        '<p class="nb-quiet">Smart sorting puts what you said in the right lists after you stop talking, and asks when it isn’t sure. Your words are sent to be sorted and aren’t kept there.</p>' +
+        '<p class="nb-quiet">Smart sorting puts what you said on the right pages after you stop talking, and asks when it isn’t sure. Your words go to Google Gemini the same way, and Google may keep them too.</p>' +
         '<div class="nb-field"><label for="nbVoicePause">Voice pause</label>' +
         '<select id="nbVoicePause">' +
         '<option value="0">Off — save as soon as a thought is recognized</option>' +
@@ -2109,7 +2110,7 @@ render();
         "</section>";
       if (typeof syncPushSettingsHtml === "function") moreHtml += syncPushSettingsHtml();
       moreHtml += '<section class="nb-sec"><h2>Data</h2>' +
-        '<p class="nb-sec-lead">During the trial, notes aren’t copied between your phones and computers yet — unless you turn on sync above.</p>' +
+        '<p class="nb-sec-lead">Your notes are saved on this device' + (lsGet("bd-sync-key") ? ', and sync keeps a copy on our server for your other devices.' : '. To have them on your other devices too, turn on sync above.') + '</p>' +
         '<div class="nb-actions">' +
         '<button type="button" id="nbImport">Restore from a backup</button>' +
         '<button type="button" class="secondary" id="nbExport">Download backup (JSON)</button>' +
@@ -2235,7 +2236,7 @@ render();
       };
       renderWhy.__nbWrapped = true;
     }
-    // Keep the original “Adding to: No category” chip on the Front page (core check + clear-tap).
+    // Keep the original “Adding to: Uncategorized” chip on the Front page (core check + clear-tap).
     if (typeof renderTrackers === "function" && !renderTrackers.__nbWrapped) {
       var _rt = renderTrackers;
       renderTrackers = function () {

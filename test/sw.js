@@ -1,5 +1,5 @@
-// Brain Dump TEST v54 (Dec 28 2026)
-const CACHE_NAME = 'brain-dump-test-v54'; // replaces brain-dump-test-v53; activate deletes old caches
+// Brain Dump TEST v55 (Dec 30 2026)
+const CACHE_NAME = 'brain-dump-test-v55'; // replaces brain-dump-test-v54; activate deletes old caches
 const SHELL = [
   './',
   './index.html',

@@ -1,4 +1,4 @@
-// Brain Dump TEST v54 (Dec 28 2026)
+// Brain Dump TEST v55 (Dec 30 2026)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#f
 // FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
 // Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
 const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -164,7 +164,7 @@ function placeCategory(name, parentName, afterItem) {
   let pName = '';
   if (parentName) {
     const parent = findCatCI(parentName);
-    if (!parent) return { error: 'No category called “' + parentName + '”' };
+    if (!parent) return { error: 'No page called “' + parentName + '”' };
     pName = parent.name;
   }
   const parentDepth = pName ? depthOf(pName) : 0;
@@ -224,7 +224,7 @@ function setStatus(msg) { micStatus.textContent = msg || ''; }
 function updateSelect() {
   const opts = orderedCats().filter(o => findCat(o.name) && !isUnsortedName(o.name)).map(o => `<option value="${o.name}">${'\u00a0\u00a0\u00a0'.repeat(o.depth - 1)}${o.depth > 1 ? '↳ ' : ''}${o.name}</option>`).join('');
   const uOpt = (unsortedHasItems() || isUnsortedName(currentCat)) ? '<option value="Unsorted">Unsorted</option>' : '';
-  catSelect.innerHTML = '<option value="">No category</option>' + uOpt + opts;
+  catSelect.innerHTML = '<option value="">Uncategorized</option>' + uOpt + opts;
   catSelect.value = currentCat || '';
   // Also update move dropdown
   const moveSel = $('moveSelectedTo');
@@ -661,14 +661,14 @@ const THEME_META = {
   calm: {
     color: '#07080d',
     subtitle: 'Get it out. No pressure.',
-    catPh: 'New category...',
+    catPh: 'New page...',
     itemPh: "Say it. I'll hold it.",
     empty: '<div class="empty"><div class="empty-orb" aria-hidden="true"></div><div class="empty-title">Quiet for now.</div><div class="empty-sub">I\'m right here when you\'re ready.</div></div>'
   },
   bold: {
     color: '#12110e',
     subtitle: "Say it. It's down.",
-    catPh: 'New category...',
+    catPh: 'New page...',
     itemPh: "Dump it. We'll sort it later.",
     empty: '<div class="empty"><div class="empty-emoji">↑</div><div class="empty-title">Nothing in here.</div><div class="empty-sub">Hit the box up top and get it off your chest.</div></div>'
   }
@@ -1306,7 +1306,8 @@ function checkinIntervalDays() { return { stay: 3, check: 5, light: 7 }[friendLe
 
 // ---- v50 AI Friend: personal copy from the capped proxy. Offline, blocked, slow or 429 = keep the scripted line, silently. ----
 var friendAICache; // set on first use: maybeShowNudge() can run before this line does
-function friendOn() { return !window.__bdNotebook || !!window.__bdNotebook.extras().friend; }
+// Read from what's saved until the notebook is ready, so nothing is sent while Friend is off.
+function friendOn() { return !!(window.__bdNotebook ? window.__bdNotebook.extras() : jsonOr(lsGet('bd-extras'), {})).friend; }
 function friendClientId() {
   try {
     var id = localStorage.getItem('bd-client-id');
@@ -1314,8 +1315,9 @@ function friendClientId() {
     return id;
   } catch (e) { return 'anon'; }
 }
-// Always resolves: the AI's JSON when ok, else null. The same request is sent once per visit (re-renders reuse it).
+// Always resolves: the AI's JSON when ok, else null. Friend off = nothing is sent. The same request is sent once per visit (re-renders reuse it).
 function callFriendAI(payload) {
+  if (!friendOn()) return Promise.resolve(null);
   var cuss = false;
   try { cuss = localStorage.getItem('bd-voice-cuss') === '1'; } catch (e) {}
   var body = JSON.stringify(Object.assign({ voice: voiceStyle(), cuss: cuss }, payload));
@@ -1333,16 +1335,17 @@ function callFriendAI(payload) {
 // Swap a card line for the AI's version once it arrives, if the card is still on screen.
 function friendAIUpgrade(c, sel, payload) {
   var el = c && c.querySelector(sel);
-  if (!el || !friendOn()) return;
+  if (!el) return;
   callFriendAI(Object.assign({ who: friendGoals() }, payload)).then(function (r) { if (r && r.text && el.isConnected) el.textContent = r.text; });
 }
 
 // ---- v50 Get started: up to 3 small first steps for a who-you-want-to-be pick or a big to-do ----
 function starterFallback(target) {
-  return { text: 'Three small ways to start on “' + target + '”:', steps: [
-    { text: 'Watch one beginner video on ' + target, searchQuery: target + ' for beginners' },
-    { text: 'Spend 10 minutes on ' + target + ' today', searchQuery: '' },
-    { text: 'Pick a time this week for ' + target, searchQuery: '' }
+  var it = shortQuote(target);
+  return { text: 'Three small ways to get going:', steps: [
+    { text: 'Write down the first small step for ' + it },
+    { text: 'Spend 10 minutes on ' + it },
+    { text: 'Pick a time to finish ' + it }
   ] };
 }
 function showStarter(target) {
@@ -2062,7 +2065,7 @@ function updateAddingTo() {
   const el = $('addingTo');
   if (!el) return;
   el.hidden = false;
-  const name = currentCat || 'No category';
+  const name = currentCat || 'Uncategorized';
   el.textContent = 'Adding to: ' + name;
   el.setAttribute('aria-label', 'Adding to ' + name + '. Tap to clear or change.');
   el.title = 'Tap to clear, or use the dropdown to change';
@@ -2125,7 +2128,7 @@ function setWorkingFromCat(cat) {
   save();
   updateSelect();
   markWorkingSpot({ scroll: true });
-  setStatus(currentCat ? ('Adding to ' + currentCat) : 'Adding to No category');
+  setStatus(currentCat ? ('Adding to ' + currentCat) : 'Adding to Uncategorized');
 }
 
 function setWorkingFromItem(it) {
@@ -2139,7 +2142,7 @@ function setWorkingFromItem(it) {
   save();
   render();
   revealCurrentCat({ scroll: true });
-  setStatus(currentCat ? ('Adding to ' + currentCat) : 'Adding to No category');
+  setStatus(currentCat ? ('Adding to ' + currentCat) : 'Adding to Uncategorized');
 }
 
 function clearWorkingSpot() {
@@ -2394,7 +2397,7 @@ function render() {
       ${catCountHTML(arr, name)}${subHint}
       ${colorDot}
       ${addSub}
-      ${(name === 'Uncategorized' || isUnsortedName(name)) ? '' : `<button class="del-cat" data-cat="${attrName(name)}" title="Delete category" style="background:#ef4444;border:none;color:white;border-radius:50%;width:20px;height:20px;font-size:11px;margin-left:6px;cursor:pointer;padding:0;">✕</button><button type="button" class="cat-menu" data-cat="${attrName(name)}" aria-label="Category options">⋯</button>`}
+      ${(name === 'Uncategorized' || isUnsortedName(name)) ? '' : `<button class="del-cat" data-cat="${attrName(name)}" title="Delete page" style="background:#ef4444;border:none;color:white;border-radius:50%;width:20px;height:20px;font-size:11px;margin-left:6px;cursor:pointer;padding:0;">✕</button><button type="button" class="cat-menu" data-cat="${attrName(name)}" aria-label="Page options">⋯</button>`}
     </div>
       <div class="group-items ${subCls} ${isCollapsed ? 'collapsed' : ''}" data-for="${attrName(name)}" style="${indent}">`;
     block += isCollapsed ? itemsOnlyHTML(name) : catInnerHTML(name, depth);
@@ -2947,7 +2950,7 @@ listEl.addEventListener('click', e => {
     let msg = '';
     if (own.length) msg += 'Its ' + own.length + ' item' + (own.length === 1 ? '' : 's') + ' will go to Recently Deleted (you can restore for 48 hours).';
     if (kids.length) msg += (msg ? '\n\n' : '') + 'Its subcategories (' + kids.join(', ') + ') and their items move up to ' + (parentName ? '“' + parentName + '”' : 'the top level') + '.';
-    askSheet({ title: 'Delete category “' + cat + '”?', body: msg, ok: 'Delete', cancel: 'Keep it', danger: true }).then(yes => {
+    askSheet({ title: 'Delete page “' + cat + '”?', body: msg, ok: 'Delete', cancel: 'Keep it', danger: true }).then(yes => {
     if (yes) {
       const now = Date.now();
       own.forEach(i => {
@@ -3376,7 +3379,7 @@ function moveItemTo(id, cat) {
   it.ghosted = false;
   it.finishedAt = null;
   save(); render();
-  showVoiceToast('Moved to ' + (it.category || 'No category'), () => { Object.assign(it, prev); save(); render(); });
+  showVoiceToast('Moved to ' + (it.category || 'Uncategorized'), () => { Object.assign(it, prev); save(); render(); });
   return true;
 }
 function openMoveSheet(id) {
@@ -3388,7 +3391,7 @@ function openMoveSheet(id) {
   div.className = 'cat-sheet move-sheet';
   const rows = moveTargets().map(t => `<button type="button" class="secondary${t.name === here ? ' here' : ''}" data-move="${esc(t.name)}" style="padding-left:${14 + t.depth * 18}px"${t.name === here ? ' disabled' : ''}>${t.depth ? '↳ ' : ''}${esc(t.name)}${t.name === here ? ' (here now)' : ''}</button>`).join('');
   div.innerHTML = `<div class="cat-sheet-title">Move “${esc(it.text)}” to…</div>
-    <div class="move-list">${rows}<button type="button" class="secondary${!here ? ' here' : ''}" data-move="Uncategorized"${!here ? ' disabled' : ''}>No category${!here ? ' (here now)' : ''}</button></div>
+    <div class="move-list">${rows}<button type="button" class="secondary${!here ? ' here' : ''}" data-move="Uncategorized"${!here ? ' disabled' : ''}>Uncategorized${!here ? ' (here now)' : ''}</button></div>
     <button type="button" class="secondary" data-act="close">Cancel</button>`;
   div.addEventListener('click', ev => {
     const b = ev.target.closest('button'); if (!b || b.disabled) return;
@@ -3453,7 +3456,7 @@ document.querySelectorAll('.color-btn').forEach(btn => {
     }
 
     // Color not linked — ask (in-app sheet) for a name to create a category
-    askSheet({ title: 'New category for this color?', body: 'This color isn’t linked to a category yet. Name one, or skip to just color the items.', input: true, placeholder: 'e.g. Errands', ok: 'Create', cancel: 'Just color' }).then(name => {
+    askSheet({ title: 'New page for this color?', body: 'This color isn’t linked to a page yet. Name one, or skip to just color the items.', input: true, placeholder: 'e.g. Errands', ok: 'Create', cancel: 'Just color' }).then(name => {
     if (name && name.trim()) {
       const catName = name.trim();
       categories.push({ name: catName, color: col });
@@ -3532,7 +3535,7 @@ function exportPlainText() {
   walk('', 0);
   const loose = items.filter(it => !it.deleted && !it.letGo && !it.category && !seen.has(it.id));
   if (loose.length) {
-    lines.push('No category');
+    lines.push('Uncategorized');
     loose.forEach(it => { seen.add(it.id); lines.push(lineFor(it, '  ')); });
     lines.push('');
   }
@@ -3713,7 +3716,7 @@ function openFeedbackSheet() {
   div.setAttribute('aria-label', 'Send feedback');
   div.innerHTML =
     '<div class="kind-title">Tell us how it’s going</div>' +
-    '<p class="fb-reachout">Your brain is yours, and we respect that. We can’t see anything you write in Brain Dump. We only see the feedback you send, along with your email so we can reach out. Just like you’re trying to learn and grow, so are we.</p>' +
+    '<p class="fb-reachout">Your brain is yours, and we respect that. Typed notes stay on this device unless you use an AI feature or turn on sync or notifications. We get the feedback you send, along with your email so we can reach out. Just like you’re trying to learn and grow, so are we.</p>' +
     '<div class="fb-types" role="group" aria-label="What kind of note is this?">' +
       '<button type="button" class="secondary is-on" data-type="broke">Something broke</button>' +
       '<button type="button" class="secondary" data-type="idea">Idea</button>' +
@@ -3802,8 +3805,9 @@ function isStandaloneApp() {
   } catch (e) { return false; }
 }
 function installTipDue() {
-  if (isStandaloneApp()) return false;
+  if (isStandaloneApp() || introIsOpen()) return false;
   try {
+    if (sessionStorage.getItem('bd-first-visit')) return false; // the welcome just covered it
     const last = +localStorage.getItem(INSTALL_TIP_KEY) || 0;
     if (!last) return true;
     return (Date.now() - last) >= 7 * 24 * 60 * 60 * 1000;
@@ -3828,7 +3832,6 @@ function renderInstallTip() {
   if (d) d.onclick = dismissInstallTip;
 }
 
-try { renderInstallTip(); } catch (e) {}
 
 // v29: first-time welcome (brand-new notebooks only) + backup reminder
 const INTRO_SEEN_KEY = 'bd-intro-seen';
@@ -3885,7 +3888,7 @@ function introHomeScreenCopy() {
 const INTRO_STEPS = [
   { title: 'Dump anything here', body: 'Type a thought and tap Add, or tap the mic and say it out loud. Just get it out.' },
   { title: 'Put it where it belongs', body: 'Type or say “add milk to Ideas” and it’ll land on that page (we’ll make the page if it’s new). If you don’t name a page, it goes to Uncategorized.' },
-  { title: 'Add it to your Home Screen', body: introHomeScreenCopy() + ' During the trial, your notes are saved on your phone.' }
+  { title: 'Add it to your Home Screen', body: introHomeScreenCopy() + ' During the trial, your notes are saved on this device.' }
 ];
 function openIntro(opts) {
   opts = opts || {};
@@ -3933,6 +3936,7 @@ function openIntro(opts) {
 }
 function maybeShowIntro() {
   if (!introDue()) return;
+  try { sessionStorage.setItem('bd-first-visit', '1'); } catch (e) {}
   openIntro();
 }
 
@@ -4912,7 +4916,7 @@ function applyCommand(cleanedRaw) {
       save(); render();
       setStatus('Moved to ' + cat.name);
     } else {
-      setStatus(target ? 'No category name' : 'No item to move');
+      setStatus(target ? 'No page name' : 'No item to move');
     }
     return true;
   }
@@ -4927,7 +4931,7 @@ function applyCommand(cleanedRaw) {
       save(); render();
       setStatus('Moved to ' + cat.name);
     } else {
-      setStatus(target ? 'No category name' : 'No item to move');
+      setStatus(target ? 'No page name' : 'No item to move');
     }
     return true;
   }
@@ -4982,7 +4986,7 @@ function applyCommand(cleanedRaw) {
   m = t.match(/^sub[\s-]?category\s+(.+?)(?:\s+under\s+(.+))?$/) || stripVoiceWrap(t).match(/^sub[\s-]?category\s+(.+?)(?:\s+under\s+(.+))?$/);
   if (m) {
     let parent = m[2] ? (findCatCI(m[2]) || ensureCategory(asSaid(m[2]))) : (currentCat ? findCat(currentCat) : null);
-    if (!parent) { setStatus('Pick a category first, then say “subcategory …”'); return true; }
+    if (!parent) { setStatus('Pick a page first, then say “subcategory …”'); return true; }
     const r = placeCategory(asSaid(m[1]), parent.name);
     if (r.error) { setStatus(r.error); return true; }
     if (collapsed[parent.name]) collapsed[parent.name] = false;
@@ -4999,7 +5003,7 @@ function applyCommand(cleanedRaw) {
     if (c) {
       currentCat = c.name;
       save(); render();
-      setStatus('Category ' + c.name);
+      setStatus('Page ' + c.name);
     }
     return true;
   }
@@ -5014,7 +5018,7 @@ function applyCommand(cleanedRaw) {
       save(); render();
       setStatus('Moved to ' + cat.name);
     } else {
-      setStatus(target ? 'No category name' : 'No matching item to move');
+      setStatus(target ? 'No page name' : 'No matching item to move');
     }
     return true;
   }

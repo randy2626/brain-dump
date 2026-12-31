@@ -52,6 +52,8 @@
   .empty { text-align: center; color: #666; padding: 40px 0; }
   #howTo { display: none; background: #1a1a22; border-radius: 14px; padding: 14px; margin-bottom: 16px; font-size: 14px; line-height: 1.55; }
   .color-picker { position: fixed; top: auto; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: #1e1e28; padding: 12px 14px; border-radius: 14px; z-index: 80; text-align: center; border: 1px solid #444; width: min(320px, calc(100vw - 28px)); box-shadow: 0 10px 28px rgba(0,0,0,.28); }
+  /* While the colors are open, messages show at the top so they never cover Done. */
+  body:has(.color-picker) #voiceToast { top: calc(14px + env(safe-area-inset-top, 0px)) !important; bottom: auto !important; }
   .color-picker .cp-title { margin-bottom: 8px; font-weight: 600; font-size: 14px; }
   .color-picker .swatch { width: 28px; height: 28px; margin: 3px; }
   .swatch { width: 34px; height: 34px; border-radius: 50%; display: inline-block; margin: 5px; cursor: pointer; border: 3px solid #555; }
@@ -2323,7 +2325,7 @@ html[data-nb-page]:not([data-nb-page="front"]):not([data-nb-page="settings"]) .c
 html.nb-simple #whyLine,
 html.nb-simple #welcome,
 html.nb-simple #nudgeCard,
-html.nb-simple #friendCard,
+html.nb-simple #friendCard:not(.fc-starter),
 html.nb-simple #trackers,
 html.nb-simple #trackHint { display: none !important; }
 
