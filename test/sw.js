@@ -1,12 +1,12 @@
-// Brain Dump TEST v60 (Jan 1 2027)
-const CACHE_NAME = 'brain-dump-test-v60'; // replaces brain-dump-test-v59; activate deletes old caches
-const SHELL = [
+// Brain Dump TEST v61 (Jan 1 2027)
+const CACHE_NAME = 'brain-dump-test-v61'; // replaces brain-dump-test-v60; activate deletes old caches
+const SHELL = [ // ?v= must match APP_VERSION and index.html, so a new page never runs old saved files
   './',
   './index.html',
-  './styles.css',
+  './styles.css?v=61',
   './fonts/Fraunces-latin.woff2', './fonts/SourceSerif4-latin.woff2', './fonts/Caveat-latin.woff2',
-  './app-core.js',
-  './app-ui.js', './missed.js',
+  './app-core.js?v=61',
+  './app-ui.js?v=61', './missed.js?v=61',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
