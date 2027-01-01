@@ -1,9 +1,10 @@
-// Brain Dump TEST v55 (Dec 30 2026)
-const CACHE_NAME = 'brain-dump-test-v55'; // replaces brain-dump-test-v54; activate deletes old caches
+// Brain Dump TEST v59 (Jan 1 2027)
+const CACHE_NAME = 'brain-dump-test-v59'; // replaces brain-dump-test-v58; activate deletes old caches
 const SHELL = [
   './',
   './index.html',
   './styles.css',
+  './fonts/Fraunces-latin.woff2', './fonts/SourceSerif4-latin.woff2', './fonts/Caveat-latin.woff2',
   './app-core.js',
   './app-ui.js', './missed.js',
   './manifest.webmanifest',

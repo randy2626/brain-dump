@@ -1,4 +1,4 @@
-// Brain Dump TEST v55 (Dec 30 2026)
+// Brain Dump TEST v59 (Jan 1 2027)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -102,7 +102,7 @@ if (window.SpeechRecognition || window.webkitSpeechRecognition) {
     }
     if (IS_IOS) maybeShowMicTip();
   };
-} else if (!aiSpeechOn()) {
+} else if (!aiSpeechOn() && !aiAskDue()) {
   setStatus(UNSUPPORTED_VOICE_MSG);
 }
 
@@ -219,6 +219,7 @@ function startMic() {
   syncCaptureMicUI();
   try {
     recognition.start();
+    countUse('used_mic');
     setStatus('Listening…');
     const cap = $('bdCapStatus');
     if (cap) cap.textContent = 'Listening…';
@@ -237,6 +238,8 @@ function startMic() {
 }
 
 async function startMicWithPermission() {
+  if (aiAskDue() && !(await aiAsk())) return false;
+  if (!recognition && !aiSpeechOn()) { setStatus(UNSUPPORTED_VOICE_MSG); return false; }
   const state = await queryMicPermission();
   const skipExplainer = state === 'granted' || micReadyThisSession || micExplainerSeen();
   if (!skipExplainer && captureOpen) {
@@ -262,19 +265,28 @@ async function startMicWithPermission() {
 
 function toggleMic() {
   if (userWantsListening || listening) stopMic();
-  else if (!recognition && !aiSpeechOn()) setStatus(UNSUPPORTED_VOICE_MSG);
   else startMicWithPermission();
 }
 
 // ---- v52 AI speech: record the mic in short whole clips, send each to be written down, file the words in the order said. ----
 const AI_SPEECH_URL = 'https://app.highcaliberiowa.com/bd-ai/';
-const AI_SEG = { min: 6000, max: 40000, quiet: 1200, session: 600000 }; // ms
+const AI_SEG = { min: 8000, max: 40000, quiet: 1200, session: 600000 }; // ms
 let aiMic = null;      // the main mic's recording, until its last clip is handed over
 let aiField = null;    // a dictation field's recording
 let aiClips = [];      // clips not filed yet, in the order said: { blob, state: 'sending' | 'ready' | 'failed', text }
 let aiHeard = false;   // some words came back since the mic was last idle
 let aiFails = 0;       // clips in a row that failed even after their retry
 let aiChecked = false;
+const AI_CAP = 'Today’s AI help is used up. The app still works without it, and AI is back tomorrow.';
+const aiDay = () => new Date().toISOString().slice(0, 10); // the server's day
+if (lsGet('bd-ai-speech-cap') === aiDay()) aiSpeechDown = true;
+
+// The day's AI limit ran out: said once a day, whichever AI feature hits it first. Stays until OK is tapped.
+function aiCapped() {
+  if (lsGet('bd-ai-cap') === aiDay()) return;
+  lsSet('bd-ai-cap', aiDay());
+  aiLine('aiCap', (captureOpen && $('bdCapStatus')) || micStatus, AI_CAP, 'OK', () => aiLine('aiCap'));
+}
 
 function aiCheckHealth() {
   if (aiChecked || !aiSpeechOn()) return;
@@ -354,6 +366,7 @@ function aiRecord(o) {
     startClip();
     tick = setInterval(watch, 100);
     micReadyThisSession = true;
+    countUse('used_mic');
     if (o.onLive) o.onLive();
   }).catch(e => end((e && e.name) || 'error'));
   return { stop };
@@ -363,7 +376,7 @@ function aiRecord(o) {
 function aiTranscribe(blob, again) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 35000);
   return fetch(AI_SPEECH_URL + 'transcribe', { method: 'POST', headers: { 'Content-Type': blob.type, 'X-BD-Client-Id': friendClientId() }, body: blob, signal: ctl.signal })
-    .then(r => { if (r.ok) return r.json(); throw new Error(r.status === 429 ? 'cap' : 'upload'); })
+    .then(r => { if (r.ok) return r.json(); if (r.status === 429) { lsSet('bd-ai-speech-cap', aiDay()); aiCapped(); } throw new Error(r.status === 429 ? 'cap' : 'upload'); })
     .then(j => { if (!j || !j.ok) throw new Error('upload'); aiFails = 0; return String(j.text || '').trim(); })
     .finally(() => clearTimeout(timer))
     .catch(e => {
@@ -471,7 +484,7 @@ function sortHeld() {
       transcript: job.said.map(p => p.text).join('\n'), categories: categories.map(c => ({ name: c.name, parent: c.parent || '' })),
       activeCategory: currentCat, today: now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate())
     })
-  }).then(r => r.ok ? r.json() : null).catch(() => null).then(j => { clearTimeout(timer); sortDone(job, j); });
+  }).then(r => { if (r.status === 429) aiCapped(); return r.ok ? r.json() : null; }).catch(() => null).then(j => { clearTimeout(timer); sortDone(job, j); });
 }
 // answer: what the AI said, or null to use the rules. Only the first call for a talk counts.
 function sortDone(job, answer) {
@@ -1491,12 +1504,16 @@ render();
     settings.hidden = true;
     var extrasBox = document.createElement("div");
     extrasBox.id = "nbExtras";
-    settings.appendChild(extrasBox);
-    var oldSettings = $("settings");
-    if (oldSettings) settings.appendChild(oldSettings);
     var more = document.createElement("div");
     more.id = "nbMoreSettings";
     settings.appendChild(more);
+    var oldSettings = $("settings");
+    if (oldSettings) settings.appendChild(oldSettings);
+    var fold = document.createElement("details");
+    fold.id = "nbMoreFold";
+    fold.innerHTML = "<summary>More</summary>";
+    fold.appendChild(extrasBox);
+    settings.appendChild(fold);
     var ver = document.createElement("div");
     ver.id = "nbVersion";
     ver.className = "nb-version";
@@ -2002,7 +2019,23 @@ render();
     if (!root) return;
     root.querySelectorAll("input[data-extra]").forEach(function (inp) {
       inp.onchange = function () {
+        // v58: Friend sends things to Google, so the first time it is turned on it asks. Check-ins and the recap turn it on too.
+        if (inp.checked && /^(friend|checkins|weekly)$/.test(inp.getAttribute("data-extra")) && !extras().friend && !lsGet("bd-friend-ok")) {
+          inp.checked = false;
+          askSheet({
+            title: "Turn on Friend?",
+            body: "Friend sends some of your to-dos, what you’ve finished and who you want to be to Google’s Gemini, which writes the notes. Google may use it. Keep it off if your list has anything private in it.",
+            ok: "Turn on Friend", cancel: "Keep it off"
+          }).then(function (yes) {
+            if (!yes) return;
+            lsSet("bd-friend-ok", "1");
+            inp.checked = true;
+            inp.onchange();
+          });
+          return;
+        }
         extrasState = extras();
+        var hadFriend = extrasState.friend;
         extrasState[inp.getAttribute("data-extra")] = inp.checked;
         if ((inp.getAttribute("data-extra") === "checkins" || inp.getAttribute("data-extra") === "weekly") && inp.checked) {
           extrasState.friend = true;
@@ -2024,6 +2057,7 @@ render();
           } catch (e) {}
         }
         saveExtras();
+        if (extrasState.friend && !hadFriend) countUse("turned_on_friend");
         nbApplyExtras();
         if (typeof renderWhy === "function") renderWhy();
         if (typeof renderTrackers === "function") renderTrackers();
@@ -2046,15 +2080,7 @@ render();
     }
 
     var extrasBox = $("nbExtras");
-    if (!extrasBox) {
-      extrasBox = document.createElement("div");
-      extrasBox.id = "nbExtras";
-      root.insertBefore(extrasBox, root.firstChild);
-    }
     var html = "";
-    html += '<section class="nb-sec"><h2>How to use Brain Dump</h2>' +
-      '<p class="nb-sec-lead">A short guide to typing, talking, and pages.</p>' +
-      '<div class="nb-actions"><button type="button" class="secondary" id="nbHowTo">How to use Brain Dump</button></div></section>';
     html += '<section class="nb-sec"><h2>What’s in your notebook</h2>' +
       '<p class="nb-sec-lead">A new notebook starts simple: the dump box, your list, and pages. Everything else is here if you want it, and each one can be turned off again.</p>';
     html += sw("looks", "Looks picker", "Try Playful, Calm, or Bold. Off, the notebook stays Warm: paper, ink and handwriting.");
@@ -2066,7 +2092,6 @@ render();
     html += "</section>";
     extrasBox.innerHTML = html;
     wireExtraSwitches(extrasBox);
-    if ($("nbHowTo")) $("nbHowTo").onclick = function () { if (typeof openHowTo === "function") openHowTo(); };
 
     // Reuse the existing Settings panel so v15 controls (Real default, cussing, Compare personalities, Save) stay intact.
     var original = (typeof openSettings === "function" && openSettings._original) ? openSettings._original : null;
@@ -2080,9 +2105,6 @@ render();
     var more = $("nbMoreSettings");
     if (more) {
       var moreHtml = "";
-      if (x.friend && (x.checkins || x.weekly)) {
-        moreHtml += '<p class="nb-quiet">Check-ins and the weekly recap use this same voice. They’re still off until you flip those switches above.</p>';
-      }
       moreHtml += '<section class="nb-sec"><h2>Voice</h2>' +
         '<p class="nb-sec-lead">Talk into the dump box on any page. Pick how it listens, and how long to wait after you pause before saving a thought.</p>' +
         '<div class="nb-field"><label for="nbSpeechMode">Listening</label>' +
@@ -2101,13 +2123,6 @@ render();
         "</select></div>" +
         '<p class="nb-quiet">Example: if you say “call the accountant and—” and pause, 2.5 seconds waits for the rest instead of saving a half-thought.</p>' +
         "</section>";
-      moreHtml += '<section class="nb-sec"><h2>Feedback</h2>' +
-        '<p class="nb-sec-lead">See something off, or have an idea? Send a short note.</p>' +
-        (window.BDMissed ? '<div class="nb-switch-row"><div class="nb-switch-text"><div class="nb-switch-name">Help us test voice</div>' +
-          '<p class="nb-switch-help">Saves everything you say to the mic and what the app made of it. Words only, no sound. It stays on this device unless you send it with feedback. Turning this off erases it.</p></div>' +
-          '<label class="nb-switch"><input type="checkbox" id="nbMissed" aria-label="Help us test voice"' + (window.BDMissed.isOn() ? " checked" : "") + '><span></span></label></div>' : "") +
-        '<div class="nb-actions"><button type="button" class="secondary" id="nbFeedback">Send feedback</button></div>' +
-        "</section>";
       if (typeof syncPushSettingsHtml === "function") moreHtml += syncPushSettingsHtml();
       moreHtml += '<section class="nb-sec"><h2>Data</h2>' +
         '<p class="nb-sec-lead">Your notes are saved on this device' + (lsGet("bd-sync-key") ? ', and sync keeps a copy on our server for your other devices.' : '. To have them on your other devices too, turn on sync above.') + '</p>' +
@@ -2118,12 +2133,29 @@ render();
         '<p class="nb-quiet">Restore is one tap. It asks first, and Merge is the default — it keeps what’s already here. The JSON backup can be imported later if something goes missing. The readable copy is for you to keep or print.</p>' +
         '<p class="nb-quiet" id="nbLastBackup"></p>' +
         '<p class="nb-quiet" id="nbInstallHint"></p>' +
+        '<div class="nb-actions"><button type="button" class="secondary" id="nbErase">Erase this notebook</button></div>' +
         "</section>";
+      moreHtml += '<section class="nb-sec"><h2>Feedback</h2>' +
+        '<p class="nb-sec-lead">See something off, or have an idea? Send a short note.</p>' +
+        (window.BDMissed ? '<div class="nb-switch-row"><div class="nb-switch-text"><div class="nb-switch-name">Help us test voice</div>' +
+          '<p class="nb-switch-help">Saves everything you say to the mic and what the app made of it. Words only, no sound. It stays on this device unless you send it with feedback. Turning this off erases it.</p></div>' +
+          '<label class="nb-switch"><input type="checkbox" id="nbMissed" aria-label="Help us test voice"' + (window.BDMissed.isOn() ? " checked" : "") + '><span></span></label></div>' : "") +
+        '<div class="nb-switch-row"><div class="nb-switch-text"><div class="nb-switch-name">Simple counts</div>' +
+          '<p class="nb-switch-help">Tells us that someone opened the app, added an item, made a page, used the mic, turned on sync or Friend, sent feedback, or came back after 2, 7 or 14 days. Never your words, your page names or who you are.' +
+          (noTracking() ? " Your browser asks not to be tracked, so this stays off." : "") + '</p></div>' +
+          '<label class="nb-switch"><input type="checkbox" id="nbCounts" aria-label="Simple counts"' + (countsOn() ? " checked" : "") + (noTracking() ? " disabled" : "") + '><span></span></label></div>' +
+        '<div class="nb-actions"><button type="button" class="secondary" id="nbFeedback">Send feedback</button></div>' +
+        "</section>";
+      moreHtml += '<section class="nb-sec"><h2>How to use Brain Dump</h2>' +
+        '<p class="nb-sec-lead">A short guide to typing, talking, and pages.</p>' +
+        '<div class="nb-actions"><button type="button" class="secondary" id="nbHowTo">How to use Brain Dump</button></div></section>' +
+        '<div class="nb-legal"><a class="footer-link" href="./privacy.html">Privacy</a><a class="footer-link" href="./terms.html">Terms</a></div>';
       more.innerHTML = moreHtml;
       [["nbSpeechMode", "bd-ai-speech"], ["nbAiSortMode", "bd-ai-sort"]].forEach(function (m) {
-        var pick = $(m[0]);
-        pick.value = lsGet(m[1]) === "off" ? "off" : "ai";
-        pick.onchange = function () { lsSet(m[1], pick.value === "off" ? "off" : null); aiCheckHealth(); };
+        var pick = $(m[0]), mode = lsGet(m[1]);
+        if (!mode) pick.insertAdjacentHTML("afterbegin", '<option value="">Ask me at the mic</option>');
+        pick.value = !mode || mode === "off" ? mode || "" : "ai";
+        pick.onchange = function () { lsSet(m[1], pick.value || null); aiCheckHealth(); };
       });
       var pause = $("nbVoicePause");
       var src = $("voicePause");
@@ -2138,11 +2170,14 @@ render();
         };
       }
       if (typeof wireSyncPushSettings === "function") wireSyncPushSettings(nbRenderSettings);
+      if ($("nbHowTo")) $("nbHowTo").onclick = function () { if (typeof openHowTo === "function") openHowTo(); };
+      $("nbErase").onclick = eraseNotebook;
       if ($("nbExport")) $("nbExport").onclick = function () { if (typeof exportJSONBackup === "function") exportJSONBackup(); else if ($("exportBtn")) $("exportBtn").click(); };
       if ($("nbExportText")) $("nbExportText").onclick = function () { if (typeof exportPlainText === "function") exportPlainText(); };
       if ($("nbImport")) $("nbImport").onclick = function () { var inp = $("importFile"); if (inp) inp.click(); };
       if ($("nbLastBackup") && typeof backupLastLabel === "function") $("nbLastBackup").textContent = backupLastLabel();
       if ($("nbMissed")) $("nbMissed").onchange = function () { window.BDMissed.setOn($("nbMissed").checked); };
+      $("nbCounts").onchange = function () { lsSet("bd-counts", $("nbCounts").checked ? null : "off"); };
       if ($("nbFeedback")) $("nbFeedback").onclick = function () { if (typeof openFeedbackSheet === "function") openFeedbackSheet(); };
 
       var hint = $("nbInstallHint");

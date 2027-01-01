@@ -1,4 +1,4 @@
-// Brain Dump TEST v55 (Dec 30 2026)
+// Brain Dump TEST v59 (Jan 1 2027)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -29,10 +29,7 @@ let pendingCorrection = false;
 
 const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#ff9e80','#b388ff'];
 
-// FEEDBACK_EMAIL is a PLACEHOLDER until the owner picks a real address.
-// Replace this with the inbox that should receive tester notes. Do not put note contents in feedback.
-const FEEDBACK_EMAIL = 'feedback@example.com';
-const APP_VERSION = 'v55';
+const APP_VERSION = 'v59';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -187,6 +184,7 @@ function placeCategory(name, parentName, afterItem) {
   else if (hasCustomCatOrder()) c.order = nextTopCatOrder();
   if (afterItem != null) c.afterItem = afterItem;
   categories.push(c);
+  countUse('made_page');
   return { cat: c, created: true };
 }
 function applyRename(oldName, newName) {
@@ -218,6 +216,7 @@ function save() {
   localStorage.setItem('bd-finish', finishMode);
   localStorage.setItem('bd-collapsed', JSON.stringify(collapsed));
   syncSoon(); pushSoon();
+  if (introAdded) introAdded();
 }
 function setStatus(msg) { micStatus.textContent = msg || ''; }
 
@@ -272,10 +271,11 @@ document.addEventListener('keydown', ev => {
 });
 
 // Mobile fix 12: small in-app sheets instead of the browser's confirm()/prompt() popups.
-// askSheet({ title, body, ok, cancel, danger, input, placeholder }) → Promise: true/false (confirm) or text/null (input).
+// askSheet({ title, body, ok, cancel, danger, extra, input, placeholder }) → Promise: true/false (confirm), 'extra' (the optional third button) or text/null (input).
+// choose: both buttons are real answers, so closing it any other way gives null.
 function askSheet(o) {
   o = o || {};
-  document.querySelectorAll('.ask-sheet').forEach(s => { if (s._askDone) s._askDone(o.input ? null : false); });
+  document.querySelectorAll('.ask-sheet').forEach(s => { if (s._askDone) s._askDone(); });
   return new Promise(resolve => {
     const div = document.createElement('div');
     div.className = 'kind-sheet ask-sheet';
@@ -283,7 +283,7 @@ function askSheet(o) {
     div.innerHTML = `<div class="kind-title">${esc(o.title || 'Are you sure?')}</div>` +
       (o.body ? `<div class="ask-body">${esc(o.body)}</div>` : '') +
       (o.input ? `<input type="text" class="ask-input" placeholder="${esc(o.placeholder || '')}" autocomplete="off" enterkeyhint="done">` : '') +
-      `<div class="ask-actions"><button type="button" class="secondary" data-act="cancel">${esc(o.cancel || 'Cancel')}</button>` +
+      `<div class="ask-actions">${o.extra ? `<button type="button" data-act="extra">${esc(o.extra)}</button>` : ''}<button type="button" class="secondary" data-act="cancel">${esc(o.cancel || 'Cancel')}</button>` +
       `<button type="button" class="${o.danger ? 'danger' : ''}" data-act="ok">${esc(o.ok || 'OK')}</button></div>`;
     let done = false;
     const finish = val => {
@@ -292,17 +292,18 @@ function askSheet(o) {
       div.remove();
       resolve(val);
     };
-    div._askDone = finish;
+    const closed = () => finish(o.input || o.choose ? null : false);
+    div._askDone = closed;
     const inp = div.querySelector('.ask-input');
     const okVal = () => o.input ? ((inp.value || '').trim() || null) : true;
     div.addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
       ev.stopPropagation();
-      finish(b.dataset.act === 'ok' ? okVal() : (o.input ? null : false));
+      finish(b.dataset.act === 'extra' ? 'extra' : b.dataset.act === 'ok' ? okVal() : (o.input ? null : false));
     });
     if (inp) inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); finish(okVal()); } });
     document.body.appendChild(div);
-    wireDismiss(div, () => finish(o.input ? null : false));
+    wireDismiss(div, closed);
     if (inp) setTimeout(() => { try { inp.focus(); } catch (e) {} }, 30);
   });
 }
@@ -747,18 +748,35 @@ function renderWhy() {
   $('whyEdit').onclick = openSettings;
 }
 
-// v52: AI speech is the default; the phone's built-in speech is the fallback. aiSpeechDown: not available for the rest of this visit.
+// v58: nothing goes to Google until the person picks. Not picked yet (no saved value) = ask at the next mic tap.
+function aiAskDue() { return !lsGet('bd-ai-speech') || !lsGet('bd-ai-sort'); }
+// Resolves true once they have picked, false if they closed the question.
+function aiAsk() {
+  return askSheet({
+    title: 'How should the mic listen?',
+    body: 'Your recording goes to Google’s Gemini to be written down. Google may use it. Don’t say anything private.\n\nSharper listening also sends your words to Gemini to sort them onto your pages. Your phone’s listening sends nothing to Gemini. You can change this in Settings.',
+    ok: 'Use sharper listening', cancel: 'Use my phone’s listening', choose: true
+  }).then(sharper => {
+    if (sharper === null) return false;
+    const pick = sharper ? 'ai' : 'off';
+    lsSet('bd-ai-speech', pick);
+    if (lsGet('bd-ai-sort') !== 'off') lsSet('bd-ai-sort', pick); // AI sorting turned off in Settings stays off
+    aiCheckHealth();
+    return true;
+  });
+}
+
+// v52: AI speech, with the phone's built-in speech as the fallback. aiSpeechDown: not available for the rest of this visit.
 var aiSpeechDown; // var, unset: this can be asked before this line runs
 function aiSpeechOn() {
-  let mode = '';
-  try { mode = localStorage.getItem('bd-ai-speech') || ''; } catch (e) {}
+  const mode = lsGet('bd-ai-speech') || 'off';
   if (aiSpeechDown || mode === 'off' || (navigator.webdriver && mode !== 'force')) return false;
   return !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && navigator.onLine !== false;
 }
 
 // v54: what was said is sorted by AI once the mic stops. Off, offline or failing, the app's own rules sort it as before.
 function aiSortOn() {
-  const mode = lsGet('bd-ai-sort');
+  const mode = lsGet('bd-ai-sort') || 'off';
   return mode !== 'off' && (!navigator.webdriver || mode === 'force') && navigator.onLine !== false;
 }
 
@@ -769,10 +787,11 @@ function addWords(field, text) {
 // Single-shot dictation into a field. Hidden when there is no way to turn speech into words here.
 function attachDictation(btn, field) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR && !aiSpeechOn()) { btn.style.display = 'none'; return; }
+  if (!SR && !aiSpeechOn() && !aiAskDue()) { btn.style.display = 'none'; return; }
   setTimeout(() => aiFileNotes(), 0); // words kept for this box go in once drawing is done (Settings draws more than once)
   btn.onclick = () => {
     if (btn.aiStop) { btn.aiStop(); return; }
+    if (aiAskDue()) { aiAsk().then(picked => { if (picked) btn.onclick(); }); return; }
     const ai = aiSpeechOn();
     if (!SR && !ai) { showVoiceToast(UNSUPPORTED_VOICE_MSG); return; }
     let wasListening = false;
@@ -786,7 +805,7 @@ function attachDictation(btn, field) {
     r.onresult = e => addWords(field, [...e.results].map(x => x[0].transcript).join(' ').trim());
     const stop = () => { btn.classList.remove('listening'); btn.textContent = '🎤'; };
     r.onend = stop; r.onerror = stop;
-    soon(() => { try { r.start(); } catch (e) { stop(); } });
+    soon(() => { try { r.start(); countUse('used_mic'); } catch (e) { stop(); } });
   };
 }
 
@@ -1327,7 +1346,7 @@ function callFriendAI(payload) {
   var ctl = typeof AbortController === 'function' ? new AbortController() : null;
   var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
   friendAICache[body] = fetch('https://app.highcaliberiowa.com/bd-ai/friend', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-BD-Client-Id': friendClientId() }, body: body, signal: ctl ? ctl.signal : undefined })
-    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (r) { if (r.status === 429) aiCapped(); return r.ok ? r.json() : null; })
     .catch(function () { return null; })
     .then(function (j) { clearTimeout(timer); return j && j.ok ? j : null; });
   return friendAICache[body];
@@ -2232,6 +2251,7 @@ function makeSubFromItem(tid, did) {
     }
   });
   categories.push(cat);
+  countUse('made_page');
   items.splice(tIndex, 1);
   d.category = name;
   d.color = color;
@@ -2679,7 +2699,7 @@ addCatBtn.onclick = () => {
     setStatus(problem ? problem : addedCatStatus('Added “' + catPath(last.name) + '”' + movedNote, last.name));
     return;
   }
-  if (!categories.find(c => c.name === name)) categories.push({ name, color: PALETTE[categories.length % PALETTE.length] });
+  if (!categories.find(c => c.name === name)) { categories.push({ name, color: PALETTE[categories.length % PALETTE.length] }); countUse('made_page'); }
   workingItemId = null;
   catInput.value = '';
   save();
@@ -2795,6 +2815,7 @@ function addItem(text, opts) {
     voiceMade.push(it);
   }
   lastAddedId = it.id;
+  countUse('added_item');
   if (typeof window.__bdCompareOnAdd === 'function') { try { window.__bdCompareOnAdd(it); } catch (e) {} }
   if (!opts.keepInput) { itemInput.value = ''; autoGrowInput(); }
   save(); render();
@@ -3460,6 +3481,7 @@ document.querySelectorAll('.color-btn').forEach(btn => {
     if (name && name.trim()) {
       const catName = name.trim();
       categories.push({ name: catName, color: col });
+      countUse('made_page');
       selected.forEach(it => {
         it.color = col;
         it.category = catName;
@@ -3590,6 +3612,36 @@ function replaceBackup(incoming) {
   categories = (incoming.categories || []).slice();
   save(); render();
 }
+// Erases this device's copy only: asks twice, offers a backup first. Other linked devices and the synced copy keep theirs.
+async function eraseNotebook() {
+  const key = lsGet('bd-sync-key'), pause = ms => new Promise(ok => setTimeout(ok, ms));
+  const first = await askSheet({ title: 'Erase this notebook?', extra: 'Save a backup first', ok: 'Erase without a backup', cancel: 'Keep my notebook', danger: true,
+    body: 'This clears every to-do, page, tracker and setting on this device. A backup keeps your to-dos and pages. ' + (key
+      ? 'Your other linked devices and the copy on our server stay as they are. To get that copy back here, write down your sync code first: ' + key : 'Sync is off, so a backup is the only way to get them back.') });
+  if (!first) return;
+  if (first === 'extra') exportJSONBackup();
+  await pause(400); // so a double tap can't answer the second question too
+  const sure = await askSheet({ title: 'Erase it for good?', ok: 'Erase for good', cancel: 'Keep my notebook', danger: true,
+    body: (first === 'extra' ? 'Check that your backup file was saved. ' : '') + 'This can’t be undone.' });
+  if (!sure) return;
+  // Last changes go to the synced copy first. If they can't, stop and say so; the notes stay until the person decides.
+  if (key && !(await Promise.race([syncNow(), pause(4000)]))) {
+    let go = 'extra', saved = '';
+    while (go === 'extra') {
+      await pause(400);
+      go = await askSheet({ title: 'Your last changes didn’t sync', extra: 'Save a backup', ok: 'Erase anyway', cancel: 'Keep my notebook', danger: true,
+        body: saved + 'We couldn’t reach sync, so the copy on our server may be missing your newest changes. Nothing is erased yet. Save a backup, or keep your notebook and try again later.' });
+      if (go === 'extra') { exportJSONBackup(); saved = 'Check that your backup file was saved. '; }
+    }
+    if (!go) return;
+  }
+  // This phone stops getting notifications about the old list.
+  await Promise.race([pushPrefs().on && pushDisable(), pause(4000)]);
+  // Counts turned off stay off ('bd-counts').
+  Storage.prototype.setItem = () => {}; // until the reload: nothing still running may write the old notes back
+  [localStorage, sessionStorage].forEach(s => Object.keys(s).filter(k => k.startsWith('bd-') && k !== 'bd-counts').forEach(k => s.removeItem(k)));
+  location.reload();
+}
 function offerImportFile(file) {
   if (!file) return;
   const reader = new FileReader();
@@ -3680,16 +3732,26 @@ function buildFeedbackMessage(type, text, includeInfo, extra) {
   if (extra) { lines.push(''); lines.push('--'); lines.push(extra); }
   return lines.join('\n');
 }
-function openFeedbackMailto(type, text, includeInfo, extra) {
-  const sub = 'Brain Dump feedback: ' + feedbackTypeLabel(type);
-  const body = buildFeedbackMessage(type, text, includeInfo, extra);
-  const href = 'mailto:' + FEEDBACK_EMAIL +
-    '?subject=' + encodeURIComponent(sub) +
-    '&body=' + encodeURIComponent(body);
-  return { href: href, subject: sub, body: body };
+// Sends one note and resolves to '' when the server says it is saved, else to what to tell the person.
+function sendFeedback(kind, text, reply, includeInfo, withLog) {
+  if (navigator.onLine === false) return Promise.resolve('You’re offline, so this didn’t send. Your words are still here.');
+  let room = 6000, body;
+  do { // the server takes 8 KB, so the voice log is cut to fit, newest kept
+    const info = [includeInfo ? feedbackBasicInfo() : '', withLog ? window.BDMissed.report(room) : ''].filter(Boolean).join('\n\n');
+    body = JSON.stringify({ kind: kind, message: text, info: info, reply: reply });
+    room -= 500;
+  } while (withLog && room > 0 && new Blob([body]).size > 8192);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+  // Plain-text JSON keeps this a simple request (no preflight).
+  return fetch('https://app.highcaliberiowa.com/bd-ai/feedback', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, signal: ctl.signal })
+    .then(r => r.status === 413 ? 'That’s too long to send. Shorten it and try again.'
+      : r.status === 429 ? 'We can’t take more notes today. Copy this one and try again tomorrow.'
+      : r.json().then(j => { if (!r.ok || !j || j.ok !== true) throw new Error('not saved'); return ''; }))
+    .catch(() => 'That didn’t send. Your words are still here.')
+    .finally(() => clearTimeout(timer));
 }
 function copyFeedbackText(text) {
-  const done = () => { if (typeof showVoiceToast === 'function') showVoiceToast('Copied. Paste it into an email if you need to.'); else setStatus('Copied'); };
+  const done = () => { if (typeof showVoiceToast === 'function') showVoiceToast('Copied.'); else setStatus('Copied'); };
   const fail = () => { if (typeof setStatus === 'function') setStatus("Couldn't copy — long-press and copy the text if you need to."); };
   if (navigator.clipboard && navigator.clipboard.writeText) {
     return navigator.clipboard.writeText(text).then(done).catch(fail);
@@ -3706,6 +3768,7 @@ function copyFeedbackText(text) {
     if (ok) done(); else fail();
   } catch (e) { fail(); }
 }
+let feedbackDraft = { text: '', reply: '' }; // a note not sent yet, kept if the box is closed
 function openFeedbackSheet() {
   closeFeedbackSheet();
   if (typeof closeHowTo === 'function') try { closeHowTo(); } catch (e) {}
@@ -3716,17 +3779,19 @@ function openFeedbackSheet() {
   div.setAttribute('aria-label', 'Send feedback');
   div.innerHTML =
     '<div class="kind-title">Tell us how it’s going</div>' +
-    '<p class="fb-reachout">Your brain is yours, and we respect that. Typed notes stay on this device unless you use an AI feature or turn on sync or notifications. We get the feedback you send, along with your email so we can reach out. Just like you’re trying to learn and grow, so are we.</p>' +
+    '<p class="fb-reachout">Your brain is yours, and we respect that. Typed notes stay on this device unless you use an AI feature or turn on sync or notifications. We get the feedback you send, and your email only if you add it. Just like you’re trying to learn and grow, so are we.</p>' +
     '<div class="fb-types" role="group" aria-label="What kind of note is this?">' +
       '<button type="button" class="secondary is-on" data-type="broke">Something broke</button>' +
       '<button type="button" class="secondary" data-type="idea">Idea</button>' +
       '<button type="button" class="secondary" data-type="other">Other</button>' +
     '</div>' +
     '<textarea id="fbText" placeholder="What’s on your mind?" maxlength="4000"></textarea>' +
+    '<input type="email" id="fbEmail" class="fb-email" placeholder="Email, if you want a reply" aria-label="Email, if you want a reply" autocomplete="email" maxlength="200">' +
     '<label class="fb-include"><input type="checkbox" id="fbInclude" checked> Include basic info (app version, this phone or computer, and screen size). Never your notes.</label>' +
-    (missed ? '<label class="fb-include"><input type="checkbox" id="fbMissed" checked> Include my voice log (' + missed + ' saved). This is everything you said to the mic and the to-dos made from it.</label>' : '') +
+    (missed ? '<label class="fb-include"><input type="checkbox" id="fbMissed"> Include my voice log (' + missed + ' saved). This is everything you said to the mic and the to-dos made from it.</label>' : '') +
+    '<p class="fb-status" role="status"></p>' +
     '<div class="ask-actions">' +
-      '<button type="button" data-act="send">Send email</button>' +
+      '<button type="button" data-act="send">Send</button>' +
       '<button type="button" class="secondary" data-act="copy">Copy</button>' +
       '<button type="button" class="secondary" data-act="cancel">Cancel</button>' +
     '</div>';
@@ -3735,20 +3800,35 @@ function openFeedbackSheet() {
     kind = id;
     div.querySelectorAll('.fb-types button').forEach(b => b.classList.toggle('is-on', b.dataset.type === id));
   };
+  const box = div.querySelector('#fbText'), email = div.querySelector('#fbEmail'), sendBtn = div.querySelector('[data-act="send"]');
+  box.value = feedbackDraft.text;
+  email.value = feedbackDraft.reply;
+  box.oninput = email.oninput = () => { feedbackDraft = { text: box.value, reply: email.value }; };
+  const say = (msg) => { div.querySelector('.fb-status').textContent = msg; };
   const finish = (act) => {
-    const text = ((div.querySelector('#fbText') || {}).value || '');
-    const include = !!(div.querySelector('#fbInclude') && div.querySelector('#fbInclude').checked);
     if (act === 'cancel') { closeFeedbackSheet(); return; }
+    const text = box.value.trim(), reply = email.value.trim();
+    const include = div.querySelector('#fbInclude').checked;
     const withLog = !!(div.querySelector('#fbMissed') && div.querySelector('#fbMissed').checked);
-    // An email link can only hold so much, so Send takes the newest ones; Copy takes all.
-    const log = withLog ? window.BDMissed.report(act === 'send' ? 6000 : 0) : '';
-    const packed = openFeedbackMailto(kind, text, include, log);
-    if (act === 'copy') { copyFeedbackText(packed.body); return; }
-    if (act === 'send') {
-      try { window.location.href = packed.href; } catch (e) {}
-      if (typeof showVoiceToast === 'function') showVoiceToast('If an email didn’t open, tap Copy and paste it.');
-      closeFeedbackSheet();
-    }
+    if (act === 'copy') { copyFeedbackText(buildFeedbackMessage(kind, text, include, withLog ? window.BDMissed.report(0) : '')); return; }
+    if (!text) { say('Write a few words first.'); box.focus(); return; }
+    if (!email.checkValidity()) { say('Check the email address, or leave it blank.'); email.focus(); return; }
+    sendBtn.disabled = box.readOnly = true;
+    say('Sending…');
+    sendFeedback(kind, text, reply, include, withLog).then(problem => {
+      if (!problem) countUse('sent_feedback');
+      // Closed and rewritten while this one was sending: keep the newer words.
+      if (!problem && feedbackDraft.text.trim() === text) feedbackDraft = { text: '', reply: '' };
+      if (!div.isConnected) { showVoiceToast(problem ? 'Your feedback didn’t send. Open Feedback to try again.' : 'Got it. Thank you.'); return; }
+      if (problem) {
+        sendBtn.disabled = box.readOnly = false;
+        sendBtn.textContent = 'Try again';
+        say(problem);
+        return;
+      }
+      div.innerHTML = '<div class="kind-title" role="status">Got it. Thank you.</div><div class="ask-actions"><button type="button" data-act="cancel">Close</button></div>';
+      div.querySelector('button').focus();
+    });
   };
   div.addEventListener('click', ev => {
     const typeBtn = ev.target.closest('.fb-types button');
@@ -3758,8 +3838,7 @@ function openFeedbackSheet() {
   });
   document.body.appendChild(div);
   if (typeof wireDismiss === 'function') wireDismiss(div, closeFeedbackSheet);
-  const ta = div.querySelector('#fbText');
-  if (ta) setTimeout(() => ta.focus(), 50);
+  setTimeout(() => { if (!div.contains(document.activeElement)) box.focus(); }, 50); // never pull someone out of the email box
   return div;
 }
 try {
@@ -3767,8 +3846,6 @@ try {
     open: openFeedbackSheet,
     close: closeFeedbackSheet,
     build: buildFeedbackMessage,
-    mailto: openFeedbackMailto,
-    email: function () { return FEEDBACK_EMAIL; },
     info: feedbackBasicInfo
   };
 } catch (e) {}
@@ -3873,6 +3950,7 @@ function introDue() {
   return !/[?&]compare=1(?:&|$)/.test(location.search || '');
 }
 function closeIntro() {
+  introAdded = null;
   document.querySelectorAll('.bd-intro-sheet').forEach(s => {
     if (s._sheetDismiss) try { s._sheetDismiss(); } catch (e) {}
     s.remove();
@@ -3882,14 +3960,15 @@ function closeIntro() {
 function introHomeScreenCopy() {
   const ua = navigator.userAgent || '';
   const ios = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
-  if (ios) return 'Add Brain Dump to your Home Screen so it opens like an app. On iPhone: tap Share, then Add to Home Screen.';
+  if (ios) return 'Add Brain Dump to your Home Screen so it opens like an app. On iPhone: tap Share, then Add to Home Screen. <b>The Home Screen app can start with its own empty notebook.</b> Add it before you write much, or turn on sync in Settings to bring your notes over.';
   return 'Add Brain Dump to your Home Screen so it opens like an app. In your browser menu, tap Install app or Add to Home Screen.';
 }
 const INTRO_STEPS = [
-  { title: 'Dump anything here', body: 'Type a thought and tap Add, or tap the mic and say it out loud. Just get it out.' },
-  { title: 'Put it where it belongs', body: 'Type or say “add milk to Ideas” and it’ll land on that page (we’ll make the page if it’s new). If you don’t name a page, it goes to Uncategorized.' },
-  { title: 'Add it to your Home Screen', body: introHomeScreenCopy() + ' During the trial, your notes are saved on this device.' }
+  { title: 'You’re trying a test version', body: 'Something broke, or you have an idea? Tap Feedback at the bottom of the page.<br><br>What you type is saved on this device. It stays there unless you use an AI feature or turn on sync or notifications. <a href="./privacy.html" target="_blank" rel="noopener">What’s private</a>' },
+  { title: 'Type one real thing', body: 'What’s on your mind right now? Type it in the box above and tap Add.' },
+  { title: 'Add it to your Home Screen', body: introHomeScreenCopy() + '<br><br>Your notes are saved on this device. Want a friendly note now and then? Friend is off to start. It’s in Settings.' }
 ];
+var introAdded; // set while the welcome waits for a first item; save() calls it
 function openIntro(opts) {
   opts = opts || {};
   if (!opts.fromHowTo && isCaptureMode()) return null;
@@ -3897,6 +3976,7 @@ function openIntro(opts) {
   if (typeof closeHowTo === 'function') try { closeHowTo(); } catch (e) {}
   if (typeof closeFeedbackSheet === 'function') try { closeFeedbackSheet(); } catch (e) {}
   let step = 0;
+  const steps = isStandaloneApp() ? INTRO_STEPS.slice(0, 2) : INTRO_STEPS; // already on the Home Screen
   const wrap = document.createElement('div');
   wrap.className = 'kind-sheet ask-sheet bd-intro-sheet';
   wrap.setAttribute('role', 'dialog');
@@ -3908,25 +3988,32 @@ function openIntro(opts) {
     if (typeof renderInstallTip === 'function') try { renderInstallTip(); } catch (e) {}
   };
   const paint = () => {
-    const s = INTRO_STEPS[step];
-    const last = step === INTRO_STEPS.length - 1;
-    const dots = '<div class="bd-intro-dots" aria-hidden="true">' + INTRO_STEPS.map((_, i) => '<span class="' + (i === step ? 'on' : '') + '"></span>').join('') + '</div>';
+    const s = steps[step], typing = step === 1;
+    const last = step === steps.length - 1;
+    introAdded = null;
+    if (typing) {
+      if (opts.fromHowTo) goFront();
+      if (wrap._sheetDismiss) wrap._sheetDismiss(); // the dimmed backdrop would block the box
+      itemInput.scrollIntoView({ block: 'center' });
+      const had = items.length;
+      introAdded = () => { if (items.length > had) { itemInput.blur(); next(); } }; // blur: puts the phone's keyboard away
+    }
+    const dots = '<div class="bd-intro-dots" aria-hidden="true">' + steps.map((_, i) => '<span class="' + (i === step ? 'on' : '') + '"></span>').join('') + '</div>';
     wrap.innerHTML =
       dots +
       '<div class="kind-title">' + s.title + '</div>' +
       '<div class="bd-intro-body">' + s.body + '</div>' +
       '<div class="ask-actions">' +
-        (last ? '<button type="button" data-act="done">Got it</button>' : '<button type="button" data-act="next">Next</button>') +
-        '<button type="button" class="secondary" data-act="skip">Skip</button>' +
+        '<button type="button"' + (typing ? ' class="secondary"' : '') + ' data-act="' + (last ? 'done' : 'next') + '">' + (typing ? 'Not now' : last ? 'Got it' : 'Next') + '</button>' +
+        (step ? '' : '<button type="button" class="secondary" data-act="skip">Skip</button>') +
       '</div>';
   };
+  const next = () => { if (step === steps.length - 1) finish(true); else { step += 1; paint(); } };
   wrap.addEventListener('click', ev => {
     const b = ev.target.closest('.ask-actions button');
     if (!b) return;
     ev.preventDefault();
-    const act = b.dataset.act;
-    if (act === 'next') { step = Math.min(step + 1, INTRO_STEPS.length - 1); paint(); return; }
-    finish(true);
+    if (b.dataset.act === 'next') next(); else finish(true);
   });
   document.body.appendChild(wrap);
   if (opts.fromHowTo && typeof wireDismiss === 'function') wireDismiss(wrap, () => finish(false));
@@ -4645,6 +4732,7 @@ function ensureCategory(name, color) {
   if (!c) {
     c = { name, color: color || PALETTE[categories.length % PALETTE.length] };
     categories.push(c);
+    countUse('made_page');
   } else if (color) {
     c.color = color;
     items.forEach(it => {
@@ -5834,7 +5922,7 @@ function syncFetch(path, opts) {
   return fetch(SYNC_URL + path, { method: o.body ? 'POST' : 'GET', headers, body: o.body && JSON.stringify(o.body) })
     .then(res => res.json().catch(() => ({})).then(j => Object.assign({ status: res.status }, j)));
 }
-function syncDone(rev) { lsSet('bd-sync-rev', String(rev || 0)); lsSet('bd-sync-last', new Date().toISOString()); syncSay('Synced just now'); }
+function syncDone(rev) { lsSet('bd-sync-rev', String(rev || 0)); lsSet('bd-sync-last', new Date().toISOString()); syncSay('Synced just now'); return true; }
 function syncOffline() { syncSay('Offline — saved on this device'); }
 // One sync at a time; each step pulls (or is told of) the server copy, merges, applies, and pushes the merge.
 function syncRun(fn) { syncQueue = syncQueue.then(fn).catch(e => e instanceof TypeError && /fetch|network|load/i.test(e.message) ? syncOffline() : syncSay('Sync hit a snag — saved on this device')); return syncQueue; }
@@ -5845,9 +5933,11 @@ function syncPushNow(retry) {
       applySyncSnapshot(mergeSyncSnapshot(syncSnapshot(), j.snapshot)); lsSet('bd-sync-rev', String(j.rev || 0));
       return syncPushNow(false);
     }
-    if (j.ok) syncDone(j.rev); else syncSay('Couldn’t reach sync — saved on this device');
+    if (j.ok) return syncDone(j.rev);
+    syncSay('Couldn’t reach sync — saved on this device');
   });
 }
+// Resolves to true only when the server copy really has this device's changes.
 function syncNow() {
   if (!lsGet('bd-sync-key') || (typeof navigator !== 'undefined' && navigator.onLine === false)) { if (lsGet('bd-sync-key')) syncOffline(); return Promise.resolve(); }
   return syncRun(() => syncFetch('/pull').then(j => {
@@ -5856,7 +5946,7 @@ function syncNow() {
     applySyncSnapshot(merged); lsSet('bd-sync-rev', String(j.rev || 0));
     const r = j.snapshot || {};
     if (JSON.stringify(mergeSyncSnapshot(r, merged)) !== JSON.stringify(mergeSyncSnapshot(r, r))) return syncPushNow();
-    syncDone(j.rev);
+    return syncDone(j.rev);
   }));
 }
 function syncSoon() {
@@ -5868,7 +5958,7 @@ function syncCreate() {
   syncSay('Turning on sync…');
   return syncRun(() => syncFetch('/create', { body: { snapshot: syncSnapshot() } }).then(j => {
     if (!j.ok || !j.key) { syncSay('Couldn’t turn on sync right now — try again in a bit.'); return; }
-    lsSet('bd-sync-key', j.key); syncDone(j.rev);
+    lsSet('bd-sync-key', j.key); syncDone(j.rev); countUse('turned_on_sync');
   }));
 }
 function syncConnect(code) {
@@ -5878,7 +5968,7 @@ function syncConnect(code) {
   return syncRun(() => syncFetch('/pull', { key }).then(j => {
     if (!j.ok) { syncSay(j.status === 404 ? 'That sync code wasn’t found.' : 'Couldn’t reach sync — try again in a bit.'); return; }
     const hadItems = items.length > 0;
-    lsSet('bd-sync-key', key); lsSet('bd-sync-rev', String(j.rev || 0));
+    lsSet('bd-sync-key', key); lsSet('bd-sync-rev', String(j.rev || 0)); countUse('turned_on_sync');
     applySyncSnapshot(mergeSyncSnapshot(syncSnapshot(), j.snapshot || {}));
     return hadItems ? syncPushNow() : syncDone(j.rev);
   }));
@@ -5888,6 +5978,35 @@ window.addEventListener('online', syncNow);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
 stampItems();
 setTimeout(syncNow, 0);
+
+// ---- v59 Simple counts: only a name from a fixed list is sent, so we can see whether people come back but not who they are. ----
+function noTracking() { return navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.globalPrivacyControl === true; }
+function countsOn() { return lsGet('bd-counts') !== 'off' && !noTracking(); }
+// Each name goes at most once a day, and the back_day ones once ever. Test scripts (navigator.webdriver) are not people, and previewing another day (?debugdate) counts nothing.
+function countUse(name) {
+  if (friendPreviewMode() || !countsOn() || navigator.webdriver || navigator.onLine === false) return;
+  const today = new Date(bdNow()).toDateString(), once = name.startsWith('back_day_');
+  const mark = v => lsSet('bd-counts-sent', JSON.stringify(Object.assign(jsonOr(lsGet('bd-counts-sent'), {}), { [name]: v })));
+  const was = jsonOr(lsGet('bd-counts-sent'), {})[name];
+  if (was === today || was === 'done') return;
+  mark(once ? 'done' : today);
+  if (!lsGet('bd-counts-sent')) return; // can't remember it was sent, so don't send
+  // Plain-text JSON with no client id and no cookies; the server gets the name and nothing else from us.
+  fetch('https://app.highcaliberiowa.com/bd-ai/count', { method: 'POST', body: JSON.stringify({ name }), credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true })
+    .then(r => r.ok, () => false).then(ok => { if (once && !ok) mark(today); }); // try that one again another day
+}
+// The first day is kept on this device only. It decides which back_day name to send.
+function countOpened() {
+  if (friendPreviewMode() || !countsOn() || document.visibilityState === 'hidden') return;
+  const now = new Date(bdNow());
+  if (!lsGet('bd-first-day')) lsSet('bd-first-day', now.toDateString());
+  const days = dayDiff(now, new Date(lsGet('bd-first-day')));
+  countUse('opened');
+  [2, 7, 14].forEach(n => { if (days >= n) countUse('back_day_' + n); });
+}
+window.addEventListener('online', countOpened);
+document.addEventListener('visibilitychange', countOpened);
+setTimeout(countOpened, 0);
 
 // ---- v51 Lock-screen notifications (Web Push). Unsupported or blocked = clear words, never an error. ----
 var pushTimer = null;
