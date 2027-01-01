@@ -1,4 +1,4 @@
-// Brain Dump TEST v59 (Jan 1 2027)
+// Brain Dump TEST v60 (Jan 1 2027)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -29,7 +29,7 @@ let pendingCorrection = false;
 
 const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#ff9e80','#b388ff'];
 
-const APP_VERSION = 'v59';
+const APP_VERSION = 'v60';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -3639,7 +3639,8 @@ async function eraseNotebook() {
   await Promise.race([pushPrefs().on && pushDisable(), pause(4000)]);
   // Counts turned off stay off ('bd-counts').
   Storage.prototype.setItem = () => {}; // until the reload: nothing still running may write the old notes back
-  [localStorage, sessionStorage].forEach(s => Object.keys(s).filter(k => k.startsWith('bd-') && k !== 'bd-counts').forEach(k => s.removeItem(k)));
+  // The published TEST copy stores 'bd-x' as 'bdtest:bd-x' and adds 'bdtest:' back itself, so names are passed without it.
+  [localStorage, sessionStorage].forEach(s => Object.keys(s).map(k => k.replace(/^bdtest:(?=bd-)/, '')).filter(k => k.startsWith('bd-') && k !== 'bd-counts').forEach(k => s.removeItem(k)));
   location.reload();
 }
 function offerImportFile(file) {
