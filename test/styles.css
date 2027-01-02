@@ -2843,6 +2843,10 @@ html[data-theme="warm"] .bd-intro-sheet .bd-intro-body { color: #5a4330; }
 .bd-backup-card .bd-backup-actions button { margin: 0; min-height: 40px; }
 html[data-nb-page="settings"] .bd-backup-card,
 html[data-nb-page="contents"] .bd-backup-card { display: none !important; }
+#notSaved { position: sticky; top: 0; z-index: 30; margin: 0 0 10px; padding: 12px 14px; background: #fff3ee; border: 2px solid #b3261e;
+  border-radius: 12px; color: #3a1410; font-size: 16px; line-height: 1.4; text-align: left; }
+#notSaved button { margin: 10px 0 0; min-height: 44px; }
+html:has(#notSaved) { scroll-padding-top: 170px; } /* the box being typed in never hides under it */
 .howto-welcome { margin: 8px 0 0; font-size: 13px; }
 .howto-welcome button,
 html[data-theme="warm"] .howto-welcome button,

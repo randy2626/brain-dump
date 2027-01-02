@@ -1,4 +1,4 @@
-// Brain Dump TEST v61 (Jan 1 2027)
+// Brain Dump TEST v62 (Jan 1 2027)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -19,6 +19,9 @@ const howTo = $('howTo'), howToToggle = $('howToToggle');
 const selectBtn = $('selectBtn');
 const toolbar = $('toolbar'), micStatus = $('micStatus');
 
+// The notes, pages and trackers as this window last read or saved them. Another window may have saved since.
+const stored = {};
+['bd-items', 'bd-cats', 'bd-trackers'].forEach(k => { stored[k] = localStorage.getItem(k); });
 let items = JSON.parse(localStorage.getItem('bd-items') || '[]');
 let categories = JSON.parse(localStorage.getItem('bd-cats') || '[]');
 let currentCat = localStorage.getItem('bd-current') || '';
@@ -29,7 +32,7 @@ let pendingCorrection = false;
 
 const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#ff9e80','#b388ff'];
 
-const APP_VERSION = 'v61';
+const APP_VERSION = 'v62';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 
@@ -209,15 +212,88 @@ function applyRename(oldName, newName) {
 }
 
 function save() {
+  takeIn();
   stampItems();
-  localStorage.setItem('bd-items', JSON.stringify(items));
-  localStorage.setItem('bd-cats', JSON.stringify(categories));
-  localStorage.setItem('bd-current', currentCat);
-  localStorage.setItem('bd-finish', finishMode);
-  localStorage.setItem('bd-collapsed', JSON.stringify(collapsed));
+  store(['bd-items', 'bd-cats']);
+  lsSet('bd-current', currentCat);
+  lsSet('bd-finish', finishMode);
+  lsSet('bd-collapsed', JSON.stringify(collapsed));
   syncSoon(); pushSoon();
   if (introAdded) introAdded();
 }
+// ---- v62 Two windows, one notebook: before this window saves, it takes in what another window saved. ----
+const LISTS = {
+  'bd-items': { key: 'id', get: () => items, set: v => { items = v; }, sigs: () => itemSigs, keep: (mine, was) => sigOf(mine) !== sigOf(was) },
+  // A page removed in the other window stays only while a note here is still on it.
+  'bd-cats': { key: 'name', get: () => categories, set: v => { categories = v; }, sigs: () => catSigs, keep: c => items.some(i => !i.deleted && i.category === c.name) },
+  'bd-trackers': { key: 'id', get: () => trackers, set: v => { trackers = v; }, sigs: () => null, keep: () => false }
+};
+var unsaved = false; // true while the device has no room for the newest changes
+function sigOf(x) { const { selected, updatedAt, ...rest } = x; return JSON.stringify(rest); }
+// `was` is the copy both windows started from, so what changed here and what changed there are both kept.
+// Entries are updated in place, because open sheets and Undo hold on to them. What came from the other window counts as already stamped.
+function mergeWindows(list, was, theirs) {
+  const id = x => String(x[list.key]), byId = a => new Map(a.map(x => [id(x), x]));
+  const mine = list.get(), here = byId(mine), before = byId(was), there = byId(theirs), sigs = list.sigs() || {};
+  const out = theirs.filter(t => here.has(id(t)) || !before.has(id(t)) || sigOf(t) !== sigOf(before.get(id(t)))).map(t => {
+    const m = here.get(id(t)), sig = sigOf(t);
+    if (!m) { sigs[id(t)] = sig; return Object.assign(t, t.selected && { selected: false }); }
+    const b = before.get(id(t)) || ((m.updatedAt || 0) > (t.updatedAt || 0) ? {} : t), next = Object.assign({}, t, { selected: m.selected });
+    Object.keys(Object.assign({}, b, m)).forEach(f => {
+      if (f === 'updatedAt' || f === 'selected' || JSON.stringify(m[f]) === JSON.stringify(b[f])) return;
+      if (f in m) next[f] = m[f]; else delete next[f];
+    });
+    if (sigOf(next) === sig) sigs[id(t)] = sig;
+    else if (m.updatedAt > (t.updatedAt || 0)) next.updatedAt = m.updatedAt;
+    Object.keys(m).forEach(f => { delete m[f]; }); // same field order as the other copy, or it would look changed
+    return Object.assign(m, next);
+  });
+  mine.forEach((m, n) => {
+    if (there.has(id(m))) return;
+    if (before.has(id(m)) && !list.keep(m, before.get(id(m)))) { delete sigs[id(m)]; return; }
+    out.splice(n ? out.findIndex(x => id(x) === id(mine[n - 1])) + 1 : 0, 0, m);
+  });
+  list.set(out);
+}
+function takeIn() {
+  const nb = window.__bdNotebook, open = nb && findCat(nb.page()) ? nb.page() : '', hadCat = findCat(currentCat);
+  const changed = Object.keys(LISTS).filter(k => {
+    const now = lsGet(k), theirs = now ? jsonOr(now, null) : [];
+    if (now === stored[k] || !Array.isArray(theirs)) return false;
+    mergeWindows(LISTS[k], jsonOr(stored[k], []), theirs);
+    stored[k] = now; return true;
+  });
+  if (!changed.length) return;
+  normalizeCategories();
+  if (hadCat && !findCat(currentCat)) currentCat = '';
+  setTimeout(() => { if (open && !findCat(open)) nb.go('front', { instant: true }); redraw(); }, 0); // the open page was removed or renamed
+}
+function redraw() {
+  const el = document.activeElement;
+  if (listEl.contains(el) && el.matches('input, textarea')) el.addEventListener('blur', () => setTimeout(redraw, 0), { once: true }); // finish typing first
+  else { render(); renderTrackers(); }
+}
+function catchUp() { if (unsaved) save(); else takeIn(); }
+// Writes only what changed, so two windows can't keep answering each other. After a failed save, the next one tries everything again.
+function store(keys) {
+  const failed = (unsaved ? Object.keys(LISTS) : keys).filter(k => {
+    const now = JSON.stringify(LISTS[k].get());
+    if (now === stored[k]) return false;
+    try { localStorage.setItem(k, now); stored[k] = now; return false; } catch (e) { return true; }
+  });
+  unsaved = failed.length > 0;
+  let el = $('notSaved');
+  if (el && !unsaved) el.remove();
+  if (el || !unsaved) return;
+  el = document.createElement('div');
+  el.id = 'notSaved'; el.setAttribute('role', 'alert');
+  document.querySelector('.input-area').before(el);
+  el.innerHTML = '<div>This device is out of room. Your newest notes are not saved. Save a backup now, then free up some space.</div><button type="button">Save a backup</button>';
+  el.querySelector('button').onclick = () => exportJSONBackup();
+}
+// The published TEST copy stores 'bd-items' as 'bdtest:bd-items', so match the end of the name. No name means everything was cleared.
+window.addEventListener('storage', e => { if (!e.key || /(^|:)bd-(items|cats|trackers)$/.test(e.key)) catchUp(); });
+
 function setStatus(msg) { micStatus.textContent = msg || ''; }
 
 function updateSelect() {
@@ -505,7 +581,7 @@ function matchesSearch(it, q) {
 const TRACKER_KEY = 'bd-trackers';
 let trackers = JSON.parse(localStorage.getItem(TRACKER_KEY) || '[]');
 const TRACK_WORD_NUMS = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30};
-function saveTrackers(t) { if (t) t.updatedAt = Date.now(); localStorage.setItem(TRACKER_KEY, JSON.stringify(trackers)); syncSoon(); }
+function saveTrackers(t) { if (t) t.updatedAt = Date.now(); takeIn(); store([TRACKER_KEY]); syncSoon(); }
 function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 function periodKey(period, now) {
   const d = startOfDay(now || new Date());
@@ -614,7 +690,7 @@ function initTrackers() {
     }
   });
   renderTrackers();
-  setInterval(renderTrackers, 60000); // daily/weekly/monthly reset while open
+  setInterval(() => { takeIn(); renderTrackers(); }, 60000); // daily/weekly/monthly reset while open
 }
 function offerTracker(it) {
   const hint = $('trackHint');
@@ -5845,7 +5921,7 @@ function mergeGone(a, b) {
 function stampCats() {
   const next = {}, prev = catSigs;
   categories.forEach(c => {
-    const { updatedAt, ...rest } = c, sig = JSON.stringify(rest);
+    const sig = sigOf(c);
     if (prev && prev[c.name] !== sig && !syncApplying) c.updatedAt = Date.now();
     next[c.name] = sig;
   });
@@ -5857,7 +5933,7 @@ function stampItems() {
   stampCats();
   const next = {}, prev = itemSigs || {};
   items.forEach(it => {
-    const { selected, updatedAt, ...rest } = it, sig = JSON.stringify(rest);
+    const sig = sigOf(it);
     if (((prev[it.id] !== undefined && prev[it.id] !== sig) || (itemSigs && prev[it.id] === undefined && it.updatedAt)) && !syncApplying) it.updatedAt = Date.now(); // changed, or put back by Undo
     else if (prev[it.id] === undefined && !it.updatedAt) it.updatedAt = it.createdAt || Date.now();
     next[it.id] = sig;
@@ -5976,7 +6052,7 @@ function syncConnect(code) {
 }
 function syncDisconnect() { ['bd-sync-key', 'bd-sync-rev', 'bd-sync-last', GONE_KEY].forEach(k => lsSet(k, null)); syncMsg = ''; }
 window.addEventListener('online', syncNow);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { catchUp(); syncNow(); } });
 stampItems();
 setTimeout(syncNow, 0);
 
