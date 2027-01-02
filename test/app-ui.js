@@ -1,4 +1,4 @@
-// Brain Dump TEST v62 (Jan 1 2027)
+// Brain Dump TEST v63 (Jan 1 2027)
 if (window.SpeechRecognition || window.webkitSpeechRecognition) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
@@ -467,7 +467,9 @@ function fileSpoken(text, ai) {
   voiceHold.push({ text, ai: !!ai });
   saveHold();
 }
-function sortByRules(said) { said.forEach(p => { if (p.ai) handleAiTalk(p.text); else handleVoice(p.text); }); }
+function sortByRules(said) { logTalk(said, () => said.forEach(p => { if (p.ai) handleAiTalk(p.text); else handleVoice(p.text); })); }
+// One talk is one entry in the voice log, when the tester turned that on (missed.js).
+function logTalk(said, file) { if (window.BDMissed) window.BDMissed.talk(said.map(p => p.text).join('\n'), file); else file(); }
 
 function sortHeld() {
   if (sortJob || !voiceHold.length || aiMic || listening || userWantsListening || voiceEnding || voiceBuffer || aiClips.some(c => c.state === 'sending')) return;
@@ -492,8 +494,10 @@ function sortDone(job, answer) {
   job.ctl.abort();
   const plan = sortPlan(answer);
   try {
-    if (plan && !plan.items.length && !plan.fresh.length) voiceTalk(() => job.said.forEach(p => dumpSkipped.push(...aiSentences(p.text)))); // nothing to do in there: offered back
-    else if (plan) sortFile(plan); else sortByRules(job.said);
+    logTalk(job.said, () => {
+      if (plan && !plan.items.length && !plan.fresh.length) voiceTalk(() => job.said.forEach(p => dumpSkipped.push(...aiSentences(p.text)))); // nothing to do in there: offered back
+      else if (plan) sortFile(plan); else sortByRules(job.said);
+    });
   } finally { sortJob = null; saveHold(); }
   const cap = $('bdCapStatus');
   if (cap && cap.textContent === SORT_SAYS) cap.textContent = ''; // also when capture was closed, or the rules blanked the main line
@@ -594,6 +598,7 @@ function sortAnswer(groups) {
   groups.forEach(g => {
     const page = g.pick ? (findCatCI(g.pick) || { name: UNSORTED }).name : sortPlace(g.path);
     g.ids.forEach(id => sortMove(sortItem(id), page));
+    if (!g.pick && window.BDMissed) window.BDMissed.agreed(g.ids, page);
   });
   lsSet('bd-sort-wait', null);
   save(); render();

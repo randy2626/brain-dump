@@ -1,4 +1,4 @@
-// Brain Dump TEST v62 (Jan 1 2027)
+// Brain Dump TEST v63 (Jan 1 2027)
 // Preview trick: ?debugdate=2026-11-22T19:00 (or 2026-11-22, or +5 for "5 days from now") pretends it's that time.
 // Friend-card timing isn't saved while previewing, so the real weekly card still shows on schedule.
 (function () {
@@ -32,7 +32,7 @@ let pendingCorrection = false;
 
 const PALETTE = ['#ff8a80','#82b1ff','#b9f6ca','#ffff8d','#ea80fc','#ffd180','#ff9e80','#b388ff'];
 
-const APP_VERSION = 'v62';
+const APP_VERSION = 'v63';
 
 let collapsed = JSON.parse(localStorage.getItem('bd-collapsed') || '{}');
 

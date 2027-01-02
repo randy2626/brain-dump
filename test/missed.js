@@ -1,9 +1,9 @@
-// Brain Dump TEST v51 (Dec 21 2026)
-/* Voice test log (Nov 29 2026): only after the tester turns it on in Settings > Feedback, saves every phrase the phone heard and what the app made of it,
+// Brain Dump TEST v63 (Jan 1 2027)
+/* Voice test log (Nov 29 2026): only after the tester turns it on in Settings > Feedback, saves every talk the phone heard and what the app made of it,
    and marks the ones changed afterward. Text only, on this phone. It leaves only inside a feedback note the tester sends. Turning it off erases it. */
 (function () {
   'use strict';
-  var KEY = 'bd-missed', ON = 'bd-missed-on', VERSION = 'test v51', MAX = 500, LONG = 1000, WATCH_MS = 24 * 60 * 60 * 1000;
+  var KEY = 'bd-missed', ON = 'bd-missed-on', VERSION = APP_VERSION, MAX = 500, LONG = 20000, ROOM = 400000, WATCH_MS = 24 * 60 * 60 * 1000;
   var depth = 0;
 
   function read(k, fallback) { try { var v = JSON.parse(localStorage.getItem(k)); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
@@ -16,6 +16,7 @@
     var os = ua.match(/(?:OS|Android) (\d+[._]?\d*)/);
     return kind + (os ? ' ' + os[1].replace('_', '.') : '');
   }
+  function safe(fn) { try { fn(); } catch (e) {} } // trouble in the log never stops a to-do from being filed
   function live() { return items.filter(function (i) { return !i.deleted; }); }
   function shape(i) { return { id: i.id, text: i.text, page: i.category || '' }; }
   function words(m) { return (m.page ? '[' + m.page + '] ' : '') + m.text; }
@@ -49,22 +50,36 @@
     var made = live().filter(function (i) { return before.indexOf(i.id) < 0; }).map(shape).reverse();
     var all = entries();
     all.push({ when: new Date().toISOString(), phone: phone(), version: VERSION, heard: raw.slice(0, LONG), made: made.map(words), watch: made, fixes: [] });
-    write(KEY, all.slice(-MAX));
+    all = all.slice(-MAX);
+    while (all.length > 1 && JSON.stringify(all).length > ROOM) all.shift(); // the notes need the phone's space more
+    write(KEY, all);
   }
 
-  var original = handleVoice;
-  handleVoice = function (raw) {
-    if (!isOn()) return original.apply(this, arguments);
-    if (depth === 0) check();   // changes made by hand since the last look
+  /* Files one talk and logs it as one entry. Talks filed inside it are part of it. */
+  function talk(heard, file) {
+    if (!isOn()) return file();
+    if (depth === 0) safe(check);   // changes made by hand since the last look
     var before = live().map(function (i) { return i.id; });
     depth += 1;
-    try { return original.apply(this, arguments); }
+    try { return file(); }
     finally {
       depth -= 1;
-      var said = String(raw || '').trim();
-      if (depth === 0 && said) { check(0, said.slice(0, 200)); noteHeard(said, before); }
+      var said = String(heard || '').trim();
+      if (depth === 0 && said) { safe(function () { check(0, said.slice(0, 200)); }); safe(function () { noteHeard(said, before); }); }
     }
-  };
+  }
+  var original = handleVoice;
+  handleVoice = function (raw) { return talk(raw, function () { return original(raw); }); };
+
+  /* The person said yes to the page the app suggested: not a change. From here on the to-do is watched on that page. */
+  function agreed(ids, page) {
+    if (!isOn()) return;
+    safe(function () {
+      var all = entries();
+      all.forEach(function (e) { (e.watch || []).forEach(function (m) { if (ids.indexOf(m.id) >= 0) m.page = page; }); });
+      write(KEY, all);
+    });
+  }
 
   function entryText(e) {
     var lines = [e.when + ' | ' + e.phone + ' | ' + e.version, 'Phone heard: ' + e.heard, 'App made: ' + ((e.made || []).join(' / ') || '(nothing new)')];
@@ -80,14 +95,15 @@
     var all = changed.concat(newest.filter(function (e) { return !(e.fixes || []).length; })).map(entryText);
     var out = 'Voice log (' + VERSION + '): ' + newest.length + ' phrases, ' + changed.length + ' changed afterward', used = 0;
     while (used < all.length && (!max || out.length + all[used].length + 2 <= max)) out += '\n\n' + all[used++];
+    if (!used && all.length) out += '\n\n' + all[used++].slice(0, Math.max(0, max - out.length - 80)) + '…'; // one long talk: send its start
     if (used < all.length) out += '\n\n' + (all.length - used) + ' more left out. Tap Copy to get all of them.';
     return out;
   }
 
   window.BDMissed = {
-    isOn: isOn,
+    isOn: isOn, talk: talk, agreed: agreed,
     setOn: function (v) { write(ON, v === true); if (v !== true) write(KEY, []); },
     entries: entries, check: check, count: function () { return isOn() ? entries().length : 0; }, report: report
   };
-  setInterval(function () { check(); }, 3000);
+  setInterval(function () { safe(check); }, 3000);
 })();
